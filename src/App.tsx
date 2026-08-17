@@ -4,84 +4,255 @@
  */
 
 import { useState, useRef, useEffect } from "react";
-import { 
-  Upload, 
-  Music, 
-  FileAudio, 
-  Settings, 
-  Play, 
+import {
+  Upload,
+  Music,
+  FileAudio,
+  Settings,
+  Play,
   Pause,
-  Activity, 
-  CheckCircle2, 
+  Activity,
+  CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Copy,
   Download,
   Trash2,
   ChevronRight,
   Volume2,
-  VolumeX
+  VolumeX,
+  RotateCcw,
+  X,
+  User,
+  ShieldCheck,
 } from "lucide-react";
 import { animate, motion, AnimatePresence } from "motion/react";
 import ReactMarkdown from "react-markdown";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { annotateAudio, refineAnnotation } from "./services/geminiService";
+import { generatePDF } from "./utils/pdfGenerator";
 
 /** Utility for Tailwind class merging */
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+const PROFILES = [
+  {
+    id: "PRODUCER",
+    label: "PRODUCER",
+    fullName: "PRODUCER - Musician & Producer",
+    desc: "Focuses on groove, arrangement density, and structural development.",
+    formula: "Pulse → Texture → Ensemble Development → Transition",
+    color: "border-amber-500/30 text-amber-400 bg-amber-500/10 hover:bg-amber-500/15"
+  },
+  {
+    id: "VOCAL",
+    label: "VOCAL",
+    fullName: "VOCAL - Choir Director & Vocal Focus",
+    desc: "Focuses on vocal delivery, choral harmonies, and vocal techniques.",
+    formula: "Opening Character → Vocal Presence → Rhythmic Motion → Ensemble Support → Direction",
+    color: "border-blue-500/30 text-blue-400 bg-blue-500/10 hover:bg-blue-500/15"
+  },
+  {
+    id: "R&B",
+    label: "R&B",
+    fullName: "R&B - Acoustic & Rhythmic R&B",
+    desc: "Warm R&B layout focusing on syncopation, pocket groove, and acoustic layers.",
+    formula: "Rhythmic Foundation → Vocal Presence → Instrumental Support → Energy Level → Transition",
+    color: "border-emerald-500/30 text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/15"
+  },
+  {
+    id: "SOLOIST",
+    label: "SOLOIST",
+    fullName: "SOLOIST - Instrumental & Melodic",
+    desc: "Musicology flow focusing on melodic leads, harmony lift, and counterpoints.",
+    formula: "Primary Instrumentation → Harmonic Foundation → Vocal Presence → Feel → Development",
+    color: "border-purple-500/30 text-purple-400 bg-purple-500/10 hover:bg-purple-500/15"
+  },
+  {
+    id: "ACOUSTIC",
+    label: "ACOUSTIC",
+    fullName: "ACOUSTIC - Atmosphere & SOP V2",
+    desc: "Spacious focus on room reverb depth, environmental pads, and textures.",
+    formula: "Opening element → Supporting texture → Atmosphere → Transition",
+    color: "border-cyan-500/30 text-cyan-400 bg-cyan-500/10 hover:bg-cyan-500/15"
+  },
+  {
+    id: "TEXTURE",
+    label: "TEXTURE",
+    fullName: "TEXTURE - Textural & Layer Arrangement",
+    desc: "Focuses on orchestration, arrangement density, and layered physical instruments.",
+    formula: "Opening Texture → Vocal Presence → Rhythmic Foundation → Instrumental Development → Overall Effect",
+    color: "border-pink-500/30 text-pink-400 bg-pink-500/10 hover:bg-pink-500/15"
+  },
+  {
+    id: "RHYTHM",
+    label: "RHYTHM",
+    fullName: "RHYTHM - Rhythm & Structural Pulse",
+    desc: "Strict focus on rhythmic patterns, drum fills, timing boundaries, and timing cues.",
+    formula: "Rhythmic Foundation → Vocal Presence → Instrumentation → Transition",
+    color: "border-orange-500/30 text-orange-400 bg-orange-500/10 hover:bg-orange-500/15"
+  },
+  {
+    id: "EXPERT",
+    label: "EXPERT",
+    fullName: "EXPERT - Deep Musicology & Master SOP",
+    desc: "Comprehensive musicology flow with full structural and transitions purpose analysis.",
+    formula: "Opening Element → Supporting Texture → Atmosphere → Development → Transition",
+    color: "border-red-500/30 text-red-400 bg-red-500/10 hover:bg-red-500/15"
+  },
+  {
+    id: "AMBIENT",
+    label: "AMBIENT",
+    fullName: "AMBIENT - Atmospheric & Reverb Flow",
+    desc: "Spacious focus on environmental drones, soundstages, pads, and spatial decay.",
+    formula: "Opening element → Supporting texture → Atmosphere → Transition",
+    color: "border-teal-500/30 text-teal-400 bg-teal-500/10 hover:bg-teal-500/15"
+  },
+  {
+    id: "DYNAMICS",
+    label: "DYNAMICS",
+    fullName: "DYNAMICS - Dynamic Intensity & Energy Shift",
+    desc: "Focuses on volume curves, crescendos, decrescendos, and structural transitions.",
+    formula: "Opening Character → Vocal Presence → Rhythmic Motion → Ensemble Support → Direction",
+    color: "border-violet-500/30 text-violet-400 bg-violet-500/10 hover:bg-violet-500/15"
+  }
+];
+
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [editTab, setEditTab] = useState<"form" | "raw">("form");
   const [sections, setSections] = useState<any[]>([]);
-  const [activeSegment, setActiveSegment] = useState<{ start: number; end: number | null; index: number } | null>(null);
+  const [activeSegment, setActiveSegment] = useState<{
+    start: number;
+    end: number | null;
+    index: number;
+  } | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [isSimplified, setIsSimplified] = useState(false);
-  const [isSimplifiedSegmentation, setIsSimplifiedSegmentation] = useState(false);
   const [isHighAccuracy, setIsHighAccuracy] = useState(false);
-  const [isInstrumental, setIsInstrumental] = useState(false);
+  const [activeProfile, setActiveProfile] = useState<string>(() => {
+    const saved = localStorage.getItem("active_profile") || "";
+    if (saved === "COCO") return "PRODUCER";
+    if (saved === "MAJ") return "VOCAL";
+    if (saved === "LUCID") return "R&B";
+    return saved;
+  });
+  const [annotationProfile, setAnnotationProfile] = useState<"default" | "brief">(() => (localStorage.getItem("annotation_profile") as "default" | "brief") || "default");
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+
+  // Modal temporary wizard states
+  const [tempProfile, setTempProfile] = useState<string>("");
+  const [tempAnnotationProfile, setTempAnnotationProfile] = useState<"default" | "brief">("default");
+  const [profileStep, setProfileStep] = useState<1 | 2>(1);
+
+  useEffect(() => {
+    if (!localStorage.getItem("active_profile")) {
+      setIsProfileModalOpen(true);
+    }
+  }, []);
+
+  // Sync temp wizard state whenever modal is opened
+  useEffect(() => {
+    if (isProfileModalOpen) {
+      setTempProfile(activeProfile || "");
+      setTempAnnotationProfile(annotationProfile);
+      setProfileStep(1);
+    }
+  }, [isProfileModalOpen, activeProfile, annotationProfile]);
+
+  const selectAnnotationProfile = (mode: "default" | "brief") => {
+    setAnnotationProfile(mode);
+    localStorage.setItem("annotation_profile", mode);
+  };
+
+  const [creativeGuidance, setCreativeGuidance] = useState("");
+  const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
+  const [generalGuidance, setGeneralGuidance] = useState("");
+  const [accurateData, setAccurateData] = useState({
+    segmentsCount: "",
+    timestamps: "",
+    instruments: "",
+    vocals: "",
+  });
   const [result, setResult] = useState<string | null>(null);
   const [globalMetadata, setGlobalMetadata] = useState<{
-    tempo?: string;
-    key?: string;
-    setting?: string;
-    harmony?: string;
-    chords?: string;
-    rhythm?: string;
-    genre?: string;
-    dominantInstruments?: string;
+    genreEraSceneTags?: string;
+    genreEraScene?: string;
+    tempoRhythmGrooveTags?: string;
+    tempoRhythmGroove?: string;
+    harmonyChordsKeyTags?: string;
+    harmonyChordsKey?: string;
+    instrumentationTags?: string;
+    instrumentation?: string;
+    playingStyleTags?: string;
     playingStyle?: string;
+    wowFactorTags?: string;
     wowFactor?: string;
-    emotion?: string;
+    emotionVibeSettingTags?: string;
+    emotionVibeSetting?: string;
+    mixTags?: string;
     mix?: string;
+    fidelityTags?: string;
     fidelity?: string;
+    vocalTags?: string;
     vocal?: string;
+    lyricsTags?: string;
     lyrics?: string;
   }>({});
   const [credits, setCredits] = useState<number>(() => {
-    const saved = localStorage.getItem('j2_credits_v2');
+    const getLast8AMPHT = () => {
+      const now = new Date();
+      // 8 AM PHT is exactly 00:00 UTC
+      const lastMidnightUTC = new Date(
+        Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth(),
+          now.getUTCDate(),
+          0,
+          0,
+          0,
+          0,
+        ),
+      );
+      return lastMidnightUTC.getTime();
+    };
+
+    const lastReset = localStorage.getItem("j2_last_reset");
+    const currentLast8AM = getLast8AMPHT();
+
+    if (!lastReset || parseInt(lastReset, 10) < currentLast8AM) {
+      localStorage.setItem("j2_last_reset", currentLast8AM.toString());
+      localStorage.setItem("j2_credits_v3", "1000");
+      return 1000;
+    }
+
+    const saved = localStorage.getItem("j2_credits_v3");
     if (saved !== null) return parseInt(saved, 10);
-    
+
     // Check old credits to potentially migrate, or just start at 1000
-    const oldSaved = localStorage.getItem('j2_credits');
-    const oldAmount = oldSaved !== null ? parseInt(oldSaved, 10) : 100;
+    const oldSaved =
+      localStorage.getItem("j2_credits_v2") ||
+      localStorage.getItem("j2_credits");
+    const oldAmount = oldSaved !== null ? parseInt(oldSaved, 10) : 1000;
     return oldAmount > 1000 ? oldAmount : 1000;
   });
 
   useEffect(() => {
-    localStorage.setItem('j2_credits_v2', credits.toString());
+    localStorage.setItem("j2_credits_v3", credits.toString());
   }, [credits]);
-  
+
   const GENERATE_COST = 10;
   const REFINE_COST = 5;
-  
+
   const [userFeedback, setUserFeedback] = useState("");
   const [isRefining, setIsRefining] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,30 +260,89 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
 
+  const cleanMelodyType = (text: string) => {
+    if (!text) return "";
+    const prefixRegex = /^\s*(?:\*\*)?(?:Ascending\s+Line|Descending\s+Line|Arch\s+or\s+Hill|Arch\s*\/\s*Hill|Inverted\s+Arch\s+or\s+Valley|Inverted\s+Arch\s*\/\s*Valley|Static\s+or\s+Monotone|Stepwise\s+Conjoint|Stepwise\s*\(Conjoint\)|Leaping\s+Disjoint|Leaping\s*\(Disjoint\)|Wave\s+or\s+Zig-Zag|Wave\s*\/\s*Zig-Zag|Call\s+and\s+Response|Motivic\s+Repetition|Sequence|Pedal\s+Tone\s+Motif|Arpeggiated|Scale-Run)(?:\*\*)?\s*[:.-]?\s*/i;
+    const cleaned = text.replace(prefixRegex, "").trim();
+    const lower = cleaned.toLowerCase().replace(/\.$/, ""); // remove trailing period for check
+    if (
+      lower === "" ||
+      lower === "none" ||
+      lower === "n/a" ||
+      lower === "absent" ||
+      lower === "not applicable" ||
+      lower === "no melody" ||
+      lower === "no prominent melody" ||
+      lower === "no melody specified" ||
+      lower === "none specified"
+    ) {
+      return "";
+    }
+    return cleaned;
+  };
+
   const parseSections = (text: string) => {
-    const sectionBlocks = text.split(/Timeline Sections/i)[1]?.split(/Global Analysis/i)[0] || text;
-    const items = sectionBlocks.split(/^(?:-\s*)?(?:\*\*)?Start Time:?(?:\*\*)?\s*/im).filter(s => s.trim());
-    
+    let sectionBlocks = text.split(/Timeline Sections/i)[1] || text;
+    const splitIndex = sectionBlocks.search(/Global Musical Matrix|Global Analysis|1\.\s*Genre/i);
+    if (splitIndex !== -1) {
+      sectionBlocks = sectionBlocks.substring(0, splitIndex);
+    }
+    const items = sectionBlocks
+      .split(/^(?:-\s*)?(?:\*\*)?Start Time:?(?:\*\*)?\s*/im)
+      .filter((s) => s.trim());
+
     // Helper to safely extract a field that might span multiple lines until the next common field header
     const extractSectionField = (str: string, fieldName: string) => {
-      const regex = new RegExp(`(?:\\*\\*)?${fieldName}:?(?:\\*\\*)?\\s*([\\s\\S]*?)(?=\\n\\s*(?:-\\s*)?(?:\\*\\*)?(?:Section Type|Narrative Description|Instruments|Vibe Tags|Melody|Tempo|Key)[\\s:]|$)`, 'i');
-      const match = str.match(regex);
-      return match ? match[1].replace(/^\*\*|\*\*$/g, "").trim() : "";
+      const lines = str.split("\n");
+      const escapedFieldName = fieldName.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
+      const regex = new RegExp(`^\\s*(?:-\\s*)?(?:\\*\\*)?${escapedFieldName}:?(?:\\*\\*)?\\s*(.*)`, "i");
+      
+      let foundIndex = -1;
+      let fieldValue = "";
+      
+      for (let i = 0; i < lines.length; i++) {
+        const match = lines[i].match(regex);
+        if (match) {
+          foundIndex = i;
+          fieldValue = match[1];
+          break;
+        }
+      }
+      
+      if (foundIndex === -1) return "";
+      
+      const nextFieldRegex = /^\s*(?:-\s*)?(?:\*\*)?(?:Start Time|Section Type|Narrative Description|Instruments|Vibe Tags|Melody|Tempo|Key|Description|Vibe)[\s:]/i;
+      const collectedLines = [fieldValue];
+      
+      for (let i = foundIndex + 1; i < lines.length; i++) {
+        if (nextFieldRegex.test(lines[i])) {
+          break;
+        }
+        collectedLines.push(lines[i]);
+      }
+      
+      return collectedLines.join("\n").replace(/^\*\*|\*\*$/g, "").trim();
     };
 
     const parsed = items.map((item, index) => {
       const timeMatch = item.match(/\[?(\d{1,2}:\d{2})\]?/);
       let instruments = extractSectionField(item, "Instruments");
-      
+
       const type = extractSectionField(item, "Section Type") || "Unknown";
-      const description = extractSectionField(item, "Narrative Description") || extractSectionField(item, "Description");
-      const vibe = extractSectionField(item, "Vibe Tags") || extractSectionField(item, "Vibe");
-      const melody = extractSectionField(item, "Melody");
-      
+      const description =
+        extractSectionField(item, "Narrative Description") ||
+        extractSectionField(item, "Description");
+      const vibe =
+        extractSectionField(item, "Vibe Tags") ||
+        extractSectionField(item, "Vibe");
+      const melodyRaw = extractSectionField(item, "Melody");
+      const melody = cleanMelodyType(melodyRaw);
+
       // Heuristic for uncertainty: search for question marks or specific keywords
-      const isUnsure = instruments.includes('?') || 
-                       /likely|possibly|maybe|unsure|uncertain/i.test(instruments) ||
-                       /likely|possibly|maybe|unsure|uncertain/i.test(description);
+      const isUnsure =
+        instruments.includes("?") ||
+        /likely|possibly|maybe|unsure|uncertain/i.test(instruments) ||
+        /likely|possibly|maybe|unsure|uncertain/i.test(description);
 
       return {
         startTime: timeMatch ? timeMatch[1] : "00:00",
@@ -122,38 +352,102 @@ export default function App() {
         vibe,
         melody,
         isUnsure,
-        fullText: item
+        fullText: item,
       };
     });
 
-    const globalBlock = text.split(/Global Analysis/i)[1] || text;
+    const globalBlock = text.split(/Global Musical Matrix|Global Analysis/i)[1] || text;
     const extractGlobal = (key: string) => {
-      const escapedKey = key.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
-      const match = globalBlock.match(new RegExp(`(?:\\*\\*)?\\s*${escapedKey}[^:]*(?:\\*\\*)?:\\s*(?:\\*\\*)?\\s*(.*)`, "i"));
+      const escapedKey = key.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
+      const regex = new RegExp(
+        `(?:^|\\n)\\s*(?:-\\s*)?(?:\\d+\\.\\s*)?(?:\\*\\*)?\\s*${escapedKey}\\s*(?:\\*\\*)?:\\s*(?:\\*\\*)?\\s*([\\s\\S]*?)(?=\\n\\s*(?:-\\s*)?(?:\\d+\\.\\s*)?(?:\\*\\*)?(?:Genre, Era & Scene Tags|Genre, Era & Scene|Tempo, Rhythm & Groove Tags|Tempo, Rhythm & Groove|Harmony, Chords & Key Tags|Harmony, Chords & Key|Instrumentation Tags|Instrumentation|Playing Style Tags|Playing Style|Wow Factor Tags|Wow Factor|Emotion, Vibe & Setting Tags|Emotion, Vibe & Setting|Mix & Production Tags|Mix & Production|Sonic Fidelity Tags|Sonic Fidelity|Vocal Expression Tags|Vocal Expression|Lyrical Evocation Tags|Lyrical Evocation|Song title|Song by|Performing Artists)[\\s:]|$)`,
+        "im",
+      );
+      const match = globalBlock.match(regex);
       let val = match?.[1]?.trim() || "";
       val = val.replace(/^\*\*|\*\*$/g, "").trim();
       return val;
     };
 
     setGlobalMetadata({
-      tempo: extractGlobal("Tempo"), // Note: also matches Tempo for whole music
-      key: extractGlobal("Key"), // Note: also matches Key for whole music
-      setting: extractGlobal("Setting"),
-      harmony: extractGlobal("Harmony"),
-      chords: extractGlobal("Chords"),
-      rhythm: extractGlobal("Rhythm & Groove"),
-      genre: extractGlobal("Genre / Era / Scene"),
-      dominantInstruments: extractGlobal("Dominant Instruments"),
+      genreEraSceneTags: extractGlobal("Genre, Era & Scene Tags"),
+      genreEraScene: extractGlobal("Genre, Era & Scene"),
+      tempoRhythmGrooveTags: extractGlobal("Tempo, Rhythm & Groove Tags"),
+      tempoRhythmGroove: extractGlobal("Tempo, Rhythm & Groove"),
+      harmonyChordsKeyTags: extractGlobal("Harmony, Chords & Key Tags"),
+      harmonyChordsKey: extractGlobal("Harmony, Chords & Key"),
+      instrumentationTags: extractGlobal("Instrumentation Tags"),
+      instrumentation: extractGlobal("Instrumentation"),
+      playingStyleTags: extractGlobal("Playing Style Tags"),
       playingStyle: extractGlobal("Playing Style"),
+      wowFactorTags: extractGlobal("Wow Factor Tags"),
       wowFactor: extractGlobal("Wow Factor"),
-      emotion: extractGlobal("Emotion & Vibe"),
+      emotionVibeSettingTags: extractGlobal("Emotion, Vibe & Setting Tags"),
+      emotionVibeSetting: extractGlobal("Emotion, Vibe & Setting"),
+      mixTags: extractGlobal("Mix & Production Tags"),
       mix: extractGlobal("Mix & Production"),
+      fidelityTags: extractGlobal("Sonic Fidelity Tags"),
       fidelity: extractGlobal("Sonic Fidelity"),
+      vocalTags: extractGlobal("Vocal Expression Tags"),
       vocal: extractGlobal("Vocal Expression"),
-      lyrics: extractGlobal("Lyrical Evocation")
+      lyricsTags: extractGlobal("Lyrical Evocation Tags"),
+      lyrics: extractGlobal("Lyrical Evocation"),
     });
 
     setSections(parsed);
+  };
+
+  const serializeAnnotation = (currentSections: any[], currentMetadata: typeof globalMetadata) => {
+    let text = "Timeline Sections\n\n";
+    currentSections.forEach((s) => {
+      text += `- **Start Time:** ${s.startTime || "00:00"}\n`;
+      text += `- **Section Type:** ${s.type || ""}\n`;
+      text += `- **Narrative Description:** ${s.description || ""}\n`;
+      text += `- **Instruments:** ${s.instruments || ""}\n`;
+      text += `- **Vibe Tags:** ${s.vibe || ""}\n`;
+      text += `- **Melody:** ${s.melody || "None"}\n\n`;
+    });
+
+    text += "Global Musical Matrix\n";
+    text += `1. Genre, Era & Scene Tags: ${currentMetadata.genreEraSceneTags || ""}\n`;
+    text += `2. Genre, Era & Scene: ${currentMetadata.genreEraScene || ""}\n`;
+    text += `3. Tempo, Rhythm & Groove Tags: ${currentMetadata.tempoRhythmGrooveTags || ""}\n`;
+    text += `4. Tempo, Rhythm & Groove: ${currentMetadata.tempoRhythmGroove || ""}\n`;
+    text += `5. Harmony, Chords & Key Tags: ${currentMetadata.harmonyChordsKeyTags || ""}\n`;
+    text += `6. Harmony, Chords & Key: ${currentMetadata.harmonyChordsKey || ""}\n`;
+    text += `7. Instrumentation Tags: ${currentMetadata.instrumentationTags || ""}\n`;
+    text += `8. Instrumentation: ${currentMetadata.instrumentation || ""}\n`;
+    text += `9. Playing Style Tags: ${currentMetadata.playingStyleTags || ""}\n`;
+    text += `10. Playing Style: ${currentMetadata.playingStyle || ""}\n`;
+    text += `11. Wow Factor Tags: ${currentMetadata.wowFactorTags || ""}\n`;
+    text += `12. Wow Factor: ${currentMetadata.wowFactor || ""}\n`;
+    text += `13. Emotion, Vibe & Setting Tags: ${currentMetadata.emotionVibeSettingTags || ""}\n`;
+    text += `14. Emotion, Vibe & Setting: ${currentMetadata.emotionVibeSetting || ""}\n`;
+    text += `15. Mix & Production Tags: ${currentMetadata.mixTags || ""}\n`;
+    text += `16. Mix & Production: ${currentMetadata.mix || ""}\n`;
+    text += `17. Sonic Fidelity Tags: ${currentMetadata.fidelityTags || ""}\n`;
+    text += `18. Sonic Fidelity: ${currentMetadata.fidelity || ""}\n`;
+    text += `19. Vocal Expression Tags: ${currentMetadata.vocalTags || ""}\n`;
+    text += `20. Vocal Expression: ${currentMetadata.vocal || ""}\n`;
+    text += `21. Lyrical Evocation Tags: ${currentMetadata.lyricsTags || ""}\n`;
+    text += `22. Lyrical Evocation: ${currentMetadata.lyrics || ""}\n`;
+
+    return text.trim();
+  };
+
+  const handleToggleEditing = () => {
+    if (isEditing) {
+      if (editTab === "raw") {
+        parseSections(result || "");
+      } else {
+        const serialized = serializeAnnotation(sections, globalMetadata);
+        setResult(serialized);
+        parseSections(serialized);
+      }
+      setIsEditing(false);
+    } else {
+      setIsEditing(true);
+    }
   };
 
   const handleDrag = (e: React.DragEvent) => {
@@ -176,7 +470,11 @@ export default function App() {
   };
 
   const handleFileSelection = (selectedFile: File) => {
-    if (selectedFile.type.startsWith("audio/") || selectedFile.name.endsWith(".mp3") || selectedFile.name.endsWith(".wav")) {
+    if (
+      selectedFile.type.startsWith("audio/") ||
+      selectedFile.name.endsWith(".mp3") ||
+      selectedFile.name.endsWith(".wav")
+    ) {
       setFile(selectedFile);
       if (audioUrl) URL.revokeObjectURL(audioUrl);
       setAudioUrl(URL.createObjectURL(selectedFile));
@@ -188,22 +486,69 @@ export default function App() {
     }
   };
 
+  const playNotificationSound = () => {
+    const audio = new Audio(
+      "https://actions.google.com/sounds/v1/alarms/bell_chime_medium.ogg",
+    );
+    audio.play().catch((e) => console.log("Failed to play audio:", e));
+  };
+
+  const handleResetCredits = () => {
+    setCredits(1000);
+    localStorage.setItem("j2_credits_v3", "1000");
+    playNotificationSound();
+  };
+
+  const compileCreativeGuidance = () => {
+    const items = [];
+    if (generalGuidance.trim()) {
+      items.push(`- General Creative/Aesthetic Guidance: ${generalGuidance.trim()}`);
+    }
+    if (accurateData.segmentsCount.trim()) {
+      items.push(`- Total Segments: ${accurateData.segmentsCount.trim()}`);
+    }
+    if (accurateData.timestamps.trim()) {
+      items.push(`- Timestamps: ${accurateData.timestamps.trim()}`);
+    }
+    if (accurateData.instruments.trim()) {
+      items.push(`- Instruments Used: ${accurateData.instruments.trim()}`);
+    }
+    if (accurateData.vocals.trim()) {
+      items.push(`- Vocals Identity: ${accurateData.vocals.trim()}`);
+    }
+    return items.join("\n");
+  };
+
   const handleProcess = async () => {
     if (!file) return;
     if (credits < GENERATE_COST) {
-      setError("Insufficient credits. You need 10 credits for a new generation.");
+      setError(
+        "Insufficient credits. You need 10 credits for a new generation.",
+      );
       return;
     }
-    
+
+    const compiledGuidance = compileCreativeGuidance();
+    setCreativeGuidance(compiledGuidance);
+
     setIsProcessing(true);
     setIsEditing(false);
     setUserFeedback("");
     setError(null);
     try {
-      const annotation = await annotateAudio(file, isSimplified, isSimplifiedSegmentation, isHighAccuracy, isInstrumental);
-      setCredits(prev => prev - GENERATE_COST);
+      const annotation = await annotateAudio(
+        file,
+        isSimplified,
+        isHighAccuracy,
+        compiledGuidance,
+        duration,
+        activeProfile || "PRODUCER",
+        annotationProfile,
+      );
+      setCredits((prev) => prev - GENERATE_COST);
       setResult(annotation);
       parseSections(annotation);
+      playNotificationSound();
     } catch (err) {
       console.error(err);
       setError("Analysis failed. Please check your API key and try again.");
@@ -218,15 +563,26 @@ export default function App() {
       setError("Insufficient credits. You need 5 credits for refinement.");
       return;
     }
-    
+
     setIsRefining(true);
     setError(null);
     try {
-      const refinedAnnotation = await refineAnnotation(file, result, userFeedback, isSimplified, isSimplifiedSegmentation, isHighAccuracy, isInstrumental);
-      setCredits(prev => prev - REFINE_COST);
+      const refinedAnnotation = await refineAnnotation(
+        file,
+        result,
+        userFeedback,
+        isSimplified,
+        isHighAccuracy,
+        creativeGuidance,
+        duration,
+        activeProfile || "PRODUCER",
+        annotationProfile,
+      );
+      setCredits((prev) => prev - REFINE_COST);
       setResult(refinedAnnotation);
       parseSections(refinedAnnotation);
       setUserFeedback("");
+      playNotificationSound();
     } catch (err) {
       console.error(err);
       setError("Refinement failed. Please try again.");
@@ -241,9 +597,17 @@ export default function App() {
     }
   };
 
-  const CopyBadge = ({ text, label, className }: { text: string; label: string; className?: string }) => {
+  const CopyBadge = ({
+    text,
+    label,
+    className,
+  }: {
+    text: string;
+    label: string;
+    className?: string;
+  }) => {
     const [copied, setCopied] = useState(false);
-    
+
     const handleCopy = (e: React.MouseEvent) => {
       e.stopPropagation();
       copyToClipboard(text);
@@ -252,17 +616,21 @@ export default function App() {
     };
 
     return (
-      <button 
+      <button
         onClick={handleCopy}
         className={cn(
           "flex items-center gap-1.5 px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest transition-all",
-          copied 
-            ? "bg-green-500/20 text-green-500 border border-green-500/30" 
+          copied
+            ? "bg-green-500/20 text-green-500 border border-green-500/30"
             : "bg-white/5 text-dim border border-white/5 hover:border-accent/40 hover:text-accent",
-          className
+          className,
         )}
       >
-        {copied ? <CheckCircle2 className="w-2 h-2" /> : <Copy className="w-2 h-2" />}
+        {copied ? (
+          <CheckCircle2 className="w-2 h-2" />
+        ) : (
+          <Copy className="w-2 h-2" />
+        )}
         {label}
       </button>
     );
@@ -279,7 +647,7 @@ export default function App() {
   };
 
   const parseTimeToSeconds = (timeStr: string): number => {
-    const parts = timeStr.replace(/[\[\]]/g, '').split(':');
+    const parts = timeStr.replace(/[\[\]]/g, "").split(":");
     if (parts.length === 2) {
       return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
     }
@@ -290,10 +658,12 @@ export default function App() {
     if (audioRef.current) {
       const currentSection = sections[index];
       const nextSection = sections[index + 1];
-      
+
       const start = parseTimeToSeconds(currentSection.startTime);
-      const end = nextSection ? parseTimeToSeconds(nextSection.startTime) : null;
-      
+      const end = nextSection
+        ? parseTimeToSeconds(nextSection.startTime)
+        : null;
+
       // If we are already playing this segment, toggle pause
       if (activeSegment?.index === index && !audioRef.current.paused) {
         audioRef.current.pause();
@@ -349,7 +719,7 @@ export default function App() {
   }, [volume]);
 
   const toggleMute = () => {
-    setVolume(v => v === 0 ? 1 : 0);
+    setVolume((v) => (v === 0 ? 1 : 0));
   };
 
   const WaveformVisualizer = ({ active = false }: { active?: boolean }) => {
@@ -363,16 +733,29 @@ export default function App() {
               className={cn(
                 "w-[2px] rounded-full",
                 active ? "bg-accent" : "bg-dim/30",
-                i / 48 < currentTime / duration ? "bg-accent" : ""
+                i / 48 < currentTime / duration ? "bg-accent" : "",
               )}
-              animate={active ? {
-                height: [height * 0.6, height, height * 0.4, height * 0.8],
-              } : { height }}
-              transition={active ? {
-                duration: 0.8 + Math.random() * 0.5,
-                repeat: Infinity,
-                ease: "easeInOut",
-              } : { duration: 0 }}
+              animate={
+                active
+                  ? {
+                      height: [
+                        height * 0.6,
+                        height,
+                        height * 0.4,
+                        height * 0.8,
+                      ],
+                    }
+                  : { height }
+              }
+              transition={
+                active
+                  ? {
+                      duration: 0.8 + Math.random() * 0.5,
+                      repeat: Infinity,
+                      ease: "easeInOut",
+                    }
+                  : { duration: 0 }
+              }
             />
           );
         })}
@@ -382,6 +765,59 @@ export default function App() {
 
   return (
     <div className="min-h-screen p-4 md:p-8 flex flex-col items-center max-w-6xl mx-auto bg-bg-main selection:bg-accent/20">
+      <AnimatePresence>
+        {(isProcessing || isRefining) && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-bg-main/95 backdrop-blur-md"
+          >
+            <div className="max-w-md w-full px-6 flex flex-col items-center">
+              {/* Elegant, lightweight music loader */}
+              <div className="relative w-24 h-24 flex items-center justify-center mb-6">
+                <div className="absolute inset-0 rounded-full border border-accent/20 animate-ping" />
+                <div className="absolute inset-2 rounded-full border border-accent/30 animate-[spin_4s_linear_infinite]" style={{ borderStyle: 'dashed' }} />
+                <div className="absolute inset-4 rounded-full bg-accent/5 border border-accent/20 flex items-center justify-center">
+                  <Music className="w-6 h-6 text-accent animate-pulse" />
+                </div>
+              </div>
+
+              {/* Mini Equalizer animation */}
+              <div className="flex items-end gap-[3px] h-8 mb-6">
+                {Array.from({ length: 8 }).map((_, idx) => (
+                  <motion.div
+                    key={idx}
+                    className="w-[3px] bg-accent/80 rounded-full"
+                    animate={{
+                      height: ["8px", "28px", "4px", "20px", "8px"],
+                    }}
+                    transition={{
+                      duration: 0.8 + idx * 0.12,
+                      repeat: Infinity,
+                      ease: "easeInOut",
+                    }}
+                  />
+                ))}
+              </div>
+
+              <div className="flex items-center gap-4 mb-4">
+                <Activity className="w-6 h-6 animate-spin text-accent" />
+                <h2 className="text-sm font-black tracking-[0.2em] uppercase text-accent">
+                  {isProcessing
+                    ? "Processing Analysis..."
+                    : "Refining Annotation..."}
+                </h2>
+              </div>
+
+              <p className="text-[10px] text-dim font-mono uppercase tracking-[0.3em]">
+                Estimated Time: ~45-60s
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Header */}
       <header className="w-full flex justify-between items-center mb-12 border-b border-border-dim pb-6">
         <div className="flex items-center gap-4">
@@ -391,36 +827,71 @@ export default function App() {
             </div>
           </div>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-white">
+            <h1 className="text-xl font-semibold tracking-tight text-white flex items-center gap-2">
               J2 <span className="text-accent">Beats</span>
             </h1>
-            <p className="text-[10px] text-dim uppercase tracking-[0.2em] font-medium">
-              music annotation v1.0
-            </p>
+            <div className="flex items-center gap-2 mt-0.5">
+              <p className="text-[10px] text-dim uppercase tracking-[0.2em] font-medium">
+                music annotation v1.0
+              </p>
+              {activeProfile && (
+                <button
+                  onClick={() => setIsProfileModalOpen(true)}
+                  className="flex items-center gap-2 px-2 py-0.5 rounded border border-accent/20 bg-accent/5 hover:bg-accent/10 transition-all text-left"
+                >
+                  <span className="text-[8px] font-bold text-accent uppercase tracking-wider">
+                    Profile: {activeProfile}
+                  </span>
+                  <div className="w-[1px] h-3 bg-accent/25" />
+                  <span className="text-[8px] font-medium text-white/70 uppercase tracking-wider">
+                    Style: {annotationProfile === "brief" ? "Brief & Concise" : "Standard"}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
         <div className="flex gap-4 md:gap-8 items-center">
           {sections.length > 0 && (
             <div className="flex items-center gap-2 px-3 py-1 rounded bg-accent/10 border border-accent/20">
-              <span className="text-[10px] font-bold text-accent uppercase tracking-widest">{sections.length} Segments</span>
+              <span className="text-[10px] font-bold text-accent uppercase tracking-widest">
+                {sections.length} Segments
+              </span>
             </div>
           )}
           <div className="hidden md:flex gap-8 items-center">
             <div className="flex gap-6 text-[11px] font-medium uppercase tracking-widest text-secondary items-center">
-              <span className="text-white border-b-2 border-accent pb-1">Project</span>
-              <span className="hover:text-accent cursor-pointer transition-colors">Guidelines</span>
-              <span className="hover:text-accent cursor-pointer transition-colors">Archive</span>
+              <span className="text-white border-b-2 border-accent pb-1">
+                Project
+              </span>
+              <span className="hover:text-accent cursor-pointer transition-colors">
+                Guidelines
+              </span>
+              <span className="hover:text-accent cursor-pointer transition-colors">
+                Archive
+              </span>
               <div className="bg-accent/10 border border-accent/20 px-3 py-1.5 rounded-full flex items-center gap-2 ml-4">
-                 <span className="text-accent font-bold text-xs">{credits}</span>
-                 <span className="text-[9px] text-dim">CR</span>
+                <span className="text-accent font-bold text-xs">{credits}</span>
+                <span className="text-[9px] text-dim mr-1">CR</span>
+                <button
+                  onClick={handleResetCredits}
+                  title="Reset Credits to 1000"
+                  className="p-1 hover:bg-white/10 rounded-full text-accent hover:text-white transition-all flex items-center justify-center cursor-pointer border border-accent/10 hover:border-accent/30"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                </button>
               </div>
             </div>
             <div className="h-6 w-[1px] bg-border-dim" />
             <div className="flex flex-col items-end">
-              <span className="text-[9px] text-dim uppercase font-bold tracking-tighter">Status</span>
+              <span className="text-[9px] text-dim uppercase font-bold tracking-tighter">
+                Status
+              </span>
               <div className="flex items-center gap-1.5">
                 <div className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-                <span className="text-[10px] text-accent mono text-white/60">READY</span>
+                <span className="text-[10px] text-accent mono text-white/60">
+                  READY
+                </span>
               </div>
             </div>
           </div>
@@ -434,12 +905,14 @@ export default function App() {
             <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-secondary mb-5 flex items-center gap-2">
               <Settings className="w-3 h-3 text-accent" /> Ingestion Control
             </h2>
-            
-            <div 
+
+            <div
               className={cn(
                 "border border-border-dim rounded-md p-8 flex flex-col items-center justify-center transition-all cursor-pointer bg-bg-main/50 group",
-                dragActive ? "border-accent bg-accent/5" : "hover:border-accent/40",
-                file ? "border-accent/30 bg-accent/5" : ""
+                dragActive
+                  ? "border-accent bg-accent/5"
+                  : "hover:border-accent/40",
+                file ? "border-accent/30 bg-accent/5" : "",
               )}
               onDragEnter={handleDrag}
               onDragLeave={handleDrag}
@@ -447,17 +920,24 @@ export default function App() {
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
             >
-              <input 
+              <input
                 ref={fileInputRef}
-                type="file" 
-                className="hidden" 
+                type="file"
+                className="hidden"
                 accept="audio/*"
-                onChange={(e) => e.target.files?.[0] && handleFileSelection(e.target.files[0])}
+                onChange={(e) =>
+                  e.target.files?.[0] && handleFileSelection(e.target.files[0])
+                }
               />
-              
+
               {file ? (
                 <div className="flex flex-col items-center text-center">
-                  <FileAudio className={cn("w-12 h-12 mb-3 text-accent transition-transform duration-500", isProcessing && "scale-110")} />
+                  <FileAudio
+                    className={cn(
+                      "w-12 h-12 mb-3 text-accent transition-transform duration-500",
+                      isProcessing && "scale-110",
+                    )}
+                  />
                   <span className="text-xs font-semibold text-white truncate max-w-[180px]">
                     {file.name}
                   </span>
@@ -468,44 +948,54 @@ export default function App() {
               ) : (
                 <div className="flex flex-col items-center text-center">
                   <Upload className="w-8 h-8 mb-4 text-dim group-hover:text-accent/50 transition-colors" />
-                  <span className="text-[10px] text-secondary font-bold tracking-widest uppercase">Select Track</span>
-                  <p className="text-[9px] text-dim uppercase mt-1">MP3 / WAV / AIFF</p>
+                  <span className="text-[10px] text-secondary font-bold tracking-widest uppercase">
+                    Select Track
+                  </span>
+                  <p className="text-[9px] text-dim uppercase mt-1">
+                    MP3 / WAV / AIFF
+                  </p>
                 </div>
               )}
             </div>
 
             <div className="space-y-3 pt-6">
-              <button 
+              <button
                 disabled={!file || isProcessing}
-                onClick={handleProcess}
+                onClick={() => setIsGenerateModalOpen(true)}
                 className={cn(
                   "w-full py-4 px-6 rounded-sm text-[11px] font-bold tracking-[0.15em] uppercase flex items-center justify-between transition-all",
-                  file && !isProcessing 
-                    ? "bg-accent text-bg-main hover:bg-[#d8b98e] active:scale-[0.98]" 
-                    : "bg-white/5 text-dim cursor-not-allowed border border-white/5"
+                  file && !isProcessing
+                    ? "bg-accent text-bg-main hover:bg-[#d8b98e] active:scale-[0.98]"
+                    : "bg-white/5 text-dim cursor-not-allowed border border-white/5",
                 )}
               >
                 {isProcessing ? (
-                  <div className="flex flex-col items-center gap-1 mx-auto">
-                    <div className="flex items-center gap-3">
-                      <Activity className="w-4 h-4 animate-spin" />
-                      Processing...
-                    </div>
-                    <span className="text-[9px] text-accent/70 normal-case tracking-normal">Estimated time: ~45-60s</span>
+                  <div className="flex items-center gap-3 mx-auto">
+                    <Activity className="w-4 h-4 animate-spin" />
+                    Generating...
                   </div>
                 ) : (
                   <>
                     <div className="flex items-center gap-3">
-                      <Play className={cn("w-3.5 h-3.5 fill-current", !file && "opacity-20")} />
+                      <Play
+                        className={cn(
+                          "w-3.5 h-3.5 fill-current",
+                          !file && "opacity-20",
+                        )}
+                      />
                       {result ? "Re-generate Analysis" : "Generate Annotation"}
                     </div>
-                    {file && <span className="text-[9px] bg-black/20 px-2 py-0.5 rounded opacity-80">{GENERATE_COST} CR</span>}
+                    {file && (
+                      <span className="text-[9px] bg-black/20 px-2 py-0.5 rounded opacity-80">
+                        {GENERATE_COST} CR
+                      </span>
+                    )}
                   </>
                 )}
               </button>
-              
+
               {file && !isProcessing && (
-                <button 
+                <button
                   onClick={reset}
                   className="w-full py-2 px-6 text-[9px] font-bold text-dim hover:text-white transition-colors flex items-center justify-center gap-1.5 uppercase tracking-widest mt-2"
                 >
@@ -515,78 +1005,140 @@ export default function App() {
 
               <div className="pt-4 border-t border-white/5 mt-4 space-y-3">
                 <div className="flex flex-col gap-1">
-                  <h4 className="text-[9px] font-bold uppercase tracking-[0.2em] text-accent/70">Analysis Tone & Depth</h4>
+                  <h4 className="text-[9px] font-bold uppercase tracking-[0.2em] text-accent/70">
+                    Guidance
+                  </h4>
+                  <button
+                    onClick={() => setIsGenerateModalOpen(true)}
+                    className="w-full py-2.5 px-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded text-[10px] text-white/90 transition-all font-medium text-left mt-1 cursor-pointer"
+                  >
+                    Configure Guidance & Inputs
+                  </button>
+                  {(generalGuidance.trim() || Object.values(accurateData).some(v => v.trim())) && (
+                    <div className="text-[9px] text-accent mt-1 bg-accent/10 border border-accent/20 rounded p-2 flex flex-col gap-1">
+                      <span className="font-bold uppercase tracking-wider text-[8px] border-b border-accent/20 pb-0.5">Guidance Loaded:</span>
+                      {generalGuidance.trim() && <span className="opacity-95">• General aesthetic notes set</span>}
+                      {accurateData.segmentsCount.trim() && <span className="opacity-95">• Total segments: {accurateData.segmentsCount.trim()}</span>}
+                      {accurateData.timestamps.trim() && <span className="opacity-95">• Specific timestamps active</span>}
+                      {accurateData.instruments.trim() && <span className="opacity-95">• Custom instruments specified</span>}
+                      {accurateData.vocals.trim() && <span className="opacity-95">• Vocal profile specified</span>}
+                    </div>
+                  )}
                 </div>
-                
-                <div className="flex flex-col gap-2">
-                  <div className="grid grid-cols-2 gap-2">
-                    <button 
-                      onClick={() => setIsSimplified(!isSimplified)}
-                      className={cn(
-                        "py-2 px-2 rounded text-[8px] font-black uppercase tracking-[0.1em] transition-all flex items-center justify-center gap-1.5 border",
-                        isSimplified 
-                          ? "bg-accent/10 text-accent border-accent/50 shadow-[0_0_10px_rgba(215,183,139,0.1)]" 
-                          : "bg-white/5 border-white/5 text-dim hover:text-white"
-                      )}
-                    >
-                      {isSimplified && <CheckCircle2 className="w-2.5 h-2.5" />}
-                      Simplified
-                    </button>
 
-                    <button 
-                      onClick={() => {
-                        const nextState = !isSimplifiedSegmentation;
-                        setIsSimplifiedSegmentation(nextState);
-                        if (nextState) setIsHighAccuracy(false);
-                      }}
-                      className={cn(
-                        "py-2 px-2 rounded text-[8px] font-black uppercase tracking-[0.1em] transition-all flex items-center justify-center gap-1.5 border",
-                        isSimplifiedSegmentation 
-                          ? "bg-accent/10 text-accent border-accent/50 shadow-[0_0_10px_rgba(215,183,139,0.1)]" 
-                          : "bg-white/5 border-white/5 text-dim hover:text-white"
-                      )}
+                <div className="flex flex-col gap-2 pt-3 border-t border-white/5">
+                  <div className="flex justify-between items-center">
+                    <h4 className="text-[9px] font-bold uppercase tracking-[0.2em] text-accent/70">
+                      Active Account Profile
+                    </h4>
+                    <button
+                      onClick={() => setIsProfileModalOpen(true)}
+                      className="text-[8px] font-bold text-accent uppercase tracking-widest hover:underline"
                     >
-                      {isSimplifiedSegmentation && <CheckCircle2 className="w-2.5 h-2.5" />}
-                      Macro
-                    </button>
-
-                    <button 
-                      onClick={() => {
-                        const nextState = !isHighAccuracy;
-                        setIsHighAccuracy(nextState);
-                        if (nextState) setIsSimplifiedSegmentation(false);
-                      }}
-                      className={cn(
-                        "py-2 px-2 rounded text-[8px] font-black uppercase tracking-[0.1em] transition-all flex items-center justify-center gap-1.5 border",
-                        isHighAccuracy 
-                          ? "bg-blue-600/10 text-blue-400 border-blue-500/50 shadow-[0_0_10px_rgba(37,99,235,0.1)]" 
-                          : "bg-white/5 border-white/5 text-dim hover:text-white"
-                      )}
-                    >
-                      {isHighAccuracy && <CheckCircle2 className="w-2.5 h-2.5" />}
-                      High Acc
-                    </button>
-
-                    <button 
-                      onClick={() => setIsInstrumental(!isInstrumental)}
-                      className={cn(
-                        "py-2 px-2 rounded text-[8px] font-black uppercase tracking-[0.1em] transition-all flex items-center justify-center gap-1.5 border",
-                        isInstrumental 
-                          ? "bg-emerald-600/10 text-emerald-400 border-emerald-500/50 shadow-[0_0_10px_rgba(16,185,129,0.1)]" 
-                          : "bg-white/5 border-white/5 text-dim hover:text-white"
-                      )}
-                    >
-                      {isInstrumental && <CheckCircle2 className="w-2.5 h-2.5" />}
-                      Instrumental
+                      Switch
                     </button>
                   </div>
+                  
+                  {activeProfile ? (
+                    (() => {
+                      const profile = PROFILES.find(p => p.id === activeProfile) || PROFILES[0];
+                      return (
+                        <div className="p-3 rounded border border-accent/20 bg-accent/5 flex flex-col gap-1.5">
+                          <div className="flex justify-between items-center">
+                            <span className="text-[10px] font-black tracking-widest uppercase text-white">
+                              {profile.label}
+                            </span>
+                            <span className="text-[8px] text-accent/60 font-mono uppercase">
+                              Active Account
+                            </span>
+                          </div>
+                          <p className="text-[9px] text-dim font-medium leading-relaxed">
+                            {profile.desc}
+                          </p>
+                          <div className="mt-1 pt-1.5 border-t border-white/5 flex flex-col gap-0.5">
+                            <span className="text-[7.5px] uppercase tracking-wider text-accent/60 font-bold">
+                              Core Section Flow:
+                            </span>
+                            <span className="text-[8px] font-mono text-white/80 select-all leading-normal">
+                              {profile.formula}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <button
+                      onClick={() => setIsProfileModalOpen(true)}
+                      className="w-full py-3 px-4 rounded border border-dashed border-accent/30 hover:border-accent/60 text-[10px] font-bold uppercase tracking-widest text-accent text-center bg-accent/5 hover:bg-accent/10 transition-all cursor-pointer"
+                    >
+                      Select Account Profile
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2 pt-3 border-t border-white/5">
+                  <div className="flex justify-between items-center">
+                    <h4 className="text-[9px] font-bold uppercase tracking-[0.2em] text-accent/70">
+                      Annotation Profile
+                    </h4>
+                    <span className="text-[8px] font-mono text-accent uppercase tracking-wider">
+                      Style Selection
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 mt-1">
+                    <button
+                      onClick={() => selectAnnotationProfile("default")}
+                      className={cn(
+                        "py-2 px-3 rounded text-[9px] font-bold uppercase tracking-wider text-center transition-all cursor-pointer border",
+                        annotationProfile === "default"
+                          ? "bg-accent/10 border-accent/50 text-accent shadow-[0_0_12px_rgba(215,183,139,0.05)]"
+                          : "bg-white/5 border-white/5 text-dim hover:bg-white/10"
+                      )}
+                    >
+                      Default
+                    </button>
+                    <button
+                      onClick={() => selectAnnotationProfile("brief")}
+                      className={cn(
+                        "py-2 px-3 rounded text-[9px] font-bold uppercase tracking-wider text-center transition-all cursor-pointer border",
+                        annotationProfile === "brief"
+                          ? "bg-accent/10 border-accent/50 text-accent shadow-[0_0_12px_rgba(215,183,139,0.05)]"
+                          : "bg-white/5 border-white/5 text-dim hover:bg-white/10"
+                      )}
+                    >
+                      Brief
+                    </button>
+                  </div>
+                  <p className="text-[8px] text-dim uppercase tracking-wider leading-relaxed mt-0.5">
+                    {annotationProfile === "brief"
+                      ? "Brief Mode: Natural human tone with simple sentences & reduced slops."
+                      : "Standard Mode: Style manual template specifications."}
+                  </p>
+                </div>
+
+
+                <div className="pt-4 border-t border-white/5 flex flex-col gap-2 mt-2">
+                  <div className="flex justify-between items-center px-1">
+                    <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-accent/75">
+                      Credit Maintenance
+                    </span>
+                    <span className="text-[10px] text-white/50 font-mono">
+                      {credits} CR Left
+                    </span>
+                  </div>
+                  <button
+                    onClick={handleResetCredits}
+                    className="w-full py-2 px-3 rounded text-[9px] font-bold uppercase tracking-widest bg-accent/10 hover:bg-accent/15 border border-accent/20 hover:border-accent/40 text-accent hover:text-white active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Reset Credits to 1000
+                  </button>
                 </div>
               </div>
             </div>
           </div>
 
           <div className="hardware-card p-6 rounded-lg bg-bg-panel/50">
-             <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-secondary mb-5">
+            <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-secondary mb-5">
               Processing Matrix
             </h2>
             <div className="space-y-4">
@@ -596,7 +1148,7 @@ export default function App() {
                   <span className="text-accent">Exhaustive</span>
                 </div>
                 <div className="w-full h-1 bg-border-dim rounded-full overflow-hidden">
-                  <motion.div 
+                  <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: "94%" }}
                     className="h-full bg-accent"
@@ -616,36 +1168,47 @@ export default function App() {
           <div className="hardware-card rounded-lg flex-1 flex flex-col min-h-[640px] overflow-hidden bg-bg-panel shadow-2xl">
             <div className="border-b border-border-dim px-6 py-4 flex justify-between items-center bg-bg-card/30">
               <div className="flex items-center gap-4">
-                <div className={cn(
-                  "w-1.5 h-1.5 rounded-full shadow-[0_0_8px_currentColor]",
-                  isProcessing ? "text-accent animate-pulse" : result ? "text-green-500" : "text-dim"
-                )} />
+                <div
+                  className={cn(
+                    "w-1.5 h-1.5 rounded-full shadow-[0_0_8px_currentColor]",
+                    isProcessing
+                      ? "text-accent animate-pulse"
+                      : result
+                        ? "text-green-500"
+                        : "text-dim",
+                  )}
+                />
                 <h3 className="text-[11px] font-bold tracking-[0.25em] uppercase text-secondary">
-                  {isProcessing ? "Engine Active" : result ? "Transcription Finalized" : "Terminal Idle"}
+                  {isProcessing
+                    ? "Engine Active"
+                    : result
+                      ? "Transcription Finalized"
+                      : "Terminal Idle"}
                 </h3>
               </div>
-              
+
               {result && (
                 <div className="flex gap-4">
-                  <button 
-                    onClick={() => setIsEditing(!isEditing)}
+                  <button
+                    onClick={handleToggleEditing}
                     className={cn(
                       "flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest transition-colors",
-                      isEditing ? "text-accent" : "text-dim hover:text-accent"
+                      isEditing ? "text-accent" : "text-dim hover:text-accent",
                     )}
                   >
                     {isEditing ? "Save Session" : "Review & Edit"}
                   </button>
-                  <button 
+                  <button
                     onClick={() => copyToClipboard(result || "")}
                     className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-dim hover:text-accent transition-colors"
                   >
                     <Copy className="w-3.5 h-3.5" /> Copy Raw
                   </button>
-                  <button 
-                    className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-dim hover:text-accent transition-colors"
+                  <button
+                    onClick={() => generatePDF(file?.name || "audio_transcription", duration ? `${Math.floor(duration / 60)}:${Math.floor(duration % 60).toString().padStart(2, "0")}` : "0:00", globalMetadata, sections)}
+                    className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-dim hover:text-accent transition-colors cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" /> Export
+                    <Download className="w-3.5 h-3.5" /> Export PDF
                   </button>
                 </div>
               )}
@@ -654,9 +1217,9 @@ export default function App() {
             <div className="flex-1 overflow-y-auto p-10 relative bg-[#0c0c0c]">
               <AnimatePresence mode="wait">
                 {isProcessing ? (
-                  <motion.div 
-                    initial={{ opacity: 0 }} 
-                    animate={{ opacity: 1 }} 
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     className="h-full flex flex-col items-center justify-center space-y-8"
                   >
@@ -668,38 +1231,256 @@ export default function App() {
                       <div className="absolute inset-[-8px] border border-accent/5 rounded-full animate-[spin_8s_linear_infinite_reverse]" />
                     </div>
                     <div className="text-center space-y-3">
-                      <p className="mono text-[11px] text-accent tracking-[0.3em] uppercase">Structural Parsing In Progress</p>
-                      <p className="text-[9px] text-dim uppercase tracking-[0.4em] font-medium">Deconstructing Spectral data</p>
+                      <p className="mono text-[11px] text-accent tracking-[0.3em] uppercase">
+                        Structural Parsing In Progress
+                      </p>
+                      <p className="text-[9px] text-dim uppercase tracking-[0.4em] font-medium">
+                        Deconstructing Spectral data
+                      </p>
                     </div>
                   </motion.div>
                 ) : error ? (
-                  <motion.div 
-                    initial={{ opacity: 0 }} 
+                  <motion.div
+                    initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     className="h-full flex flex-col items-center justify-center space-y-4"
                   >
                     <AlertCircle className="w-8 h-8 text-red-500/80 mb-2" />
-                    <p className="text-[11px] uppercase tracking-widest text-red-400 font-bold">{error}</p>
-                    <button onClick={() => setError(null)} className="text-[9px] uppercase tracking-[0.2em] text-red-400/60 hover:text-red-400 underline underline-offset-4 mt-4">Dismiss</button>
+                    <p className="text-[11px] uppercase tracking-widest text-red-400 font-bold">
+                      {error}
+                    </p>
+                    <button
+                      onClick={() => setError(null)}
+                      className="text-[9px] uppercase tracking-[0.2em] text-red-400/60 hover:text-red-400 underline underline-offset-4 mt-4"
+                    >
+                      Dismiss
+                    </button>
                   </motion.div>
                 ) : result ? (
                   isEditing ? (
-                    <motion.div 
-                      initial={{ opacity: 0 }} 
+                    <motion.div
+                      initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       key="editing"
-                      className="h-full"
+                      className="h-full flex flex-col space-y-6"
                     >
-                      <textarea 
-                        value={result}
-                        onChange={(e) => setResult(e.target.value)}
-                        className="w-full h-full bg-transparent text-white/80 p-0 focus:outline-none mono text-sm resize-none"
-                        spellCheck={false}
-                      />
+                      <div className="flex gap-2 border-b border-white/5 pb-4">
+                        <button
+                          onClick={() => setEditTab("form")}
+                          className={cn(
+                            "px-4 py-2 text-[10px] font-bold uppercase tracking-widest border transition-all rounded",
+                            editTab === "form"
+                              ? "bg-accent/10 border-accent/30 text-accent"
+                              : "bg-transparent border-white/5 text-dim hover:border-white/10 hover:text-white"
+                          )}
+                        >
+                          Form Editor
+                        </button>
+                        <button
+                          onClick={() => {
+                            setResult(serializeAnnotation(sections, globalMetadata));
+                            setEditTab("raw");
+                          }}
+                          className={cn(
+                            "px-4 py-2 text-[10px] font-bold uppercase tracking-widest border transition-all rounded",
+                            editTab === "raw"
+                              ? "bg-accent/10 border-accent/30 text-accent"
+                              : "bg-transparent border-white/5 text-dim hover:border-white/10 hover:text-white"
+                          )}
+                        >
+                          Raw Editor
+                        </button>
+                      </div>
+
+                      {editTab === "raw" ? (
+                        <div className="flex-1 min-h-[400px]">
+                          <textarea
+                            value={result || ""}
+                            onChange={(e) => setResult(e.target.value)}
+                            className="w-full h-full min-h-[400px] bg-transparent text-white/80 p-0 focus:outline-none mono text-sm resize-none"
+                            spellCheck={false}
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-12 max-w-5xl mx-auto pb-32">
+                          {[
+                            {
+                              id: "genreEraScene",
+                              label: "Genre, Era & Scene",
+                              tagKey: "genreEraSceneTags",
+                              descKey: "genreEraScene",
+                              tagLabel: "Genre, Era & Scene Tags *",
+                              descLabel: "Genre, Era & Scene *",
+                              tagPlaceholder: "Add specific genres, era, subgenres, or scenes... (comma-separated)",
+                              descPlaceholder: "Describe the genre, era or scene, and why...",
+                              help: "Can include broad and subgenre (Glam Rock), a specific decade (80s Synthwave), and cultural scene (Club). As before, what is most important is what it sounds like. What are the main elements that lead up to that qualification?."
+                            },
+                            {
+                              id: "tempoRhythmGroove",
+                              label: "Tempo, Rhythm & Groove",
+                              tagKey: "tempoRhythmGrooveTags",
+                              descKey: "tempoRhythmGroove",
+                              tagLabel: "Tempo, Rhythm & Groove Tags *",
+                              descLabel: "Tempo, Rhythm & Groove *",
+                              tagPlaceholder: "Add tempo, rhythm feel, or groove elements... (comma-separated)",
+                              descPlaceholder: "Describe the tempo, rhythmic feel, and groove elements in detail...",
+                              help: "How fast does it feel? Use a tempo bucket: Very Slow / Slow / Mid-tempo / Upbeat / Fast / Very Fast.\n\nStraight or swung? Syncopated or on-the-beat? Notable rhythmic traits (shuffled hi-hats, four-on-the-floor, boom-bap)? Simple or complex rhythms? Descriptive feel is what matters — \"laid-back swing\" or \"driving march\" works. DO NOT mention explicit counts, time signatures, or meter signatures (such as 4/4, 3/4, 6/8, etc.)."
+                            },
+                            {
+                              id: "harmonyChordsKey",
+                              label: "Harmony, Chords & Key",
+                              tagKey: "harmonyChordsKeyTags",
+                              descKey: "harmonyChordsKey",
+                              tagLabel: "Harmony, Chords & Key Tags *",
+                              descLabel: "Harmony, Chords & Key *",
+                              tagPlaceholder: "Add key, chords, harmonic progression tags... (comma-separated)",
+                              descPlaceholder: "Describe the key, chords, harmonic progression, or harmonic feel...",
+                              help: "What does the harmony feel like? \"Simple pop chords\", \"jazzy extended chords\", \"dark minor progression\", \"just a bassline\".\n\nInclude key if you know it.\n\nDo chords change quickly or stay on one chord for a while? Descriptive feel > notation.\n\nFocus on feel — \"happy chords\", \"sad and minor\", \"barely any harmony\".\n\nIf possible - Add key, progression shape (e.g., \"I-V-vi-IV\"), complexity."
+                            },
+                            {
+                              id: "instrumentation",
+                              label: "Instrumentation",
+                              tagKey: "instrumentationTags",
+                              descKey: "instrumentation",
+                              tagLabel: "Instrumentation Tags *",
+                              descLabel: "Instrumentation *",
+                              tagPlaceholder: "Add key dominant or supporting instruments... (comma-separated)",
+                              descPlaceholder: "Describe the role, contributions, and interplay of the instruments...",
+                              help: "What is the role of the instruments? Are they different from the canonical instrument? Which part is played? Is there an interplay between the instruments?."
+                            },
+                            {
+                              id: "playingStyle",
+                              label: "Playing Style",
+                              tagKey: "playingStyleTags",
+                              descKey: "playingStyle",
+                              tagLabel: "Playing Style Tags *",
+                              descLabel: "Playing Style *",
+                              tagPlaceholder: "Add performance qualities, techniques, or styles... (comma-separated)",
+                              descPlaceholder: "Describe the performance qualities, techniques, or playing styles in detail...",
+                              help: "How is it performed? Tight/Quantized? Loose/Human? Aggressive? Gentle/Intimate? Behind the beat (laid-back) or on top (driving)? Notable techniques (fingerpicking, palm-muting, ghost notes)? Long flowing phrases or short choppy bursts? Do dynamics build or stay flat?."
+                            },
+                            {
+                              id: "wowFactor",
+                              label: "Wow Factor",
+                              tagKey: "wowFactorTags",
+                              descKey: "wowFactor",
+                              tagLabel: "Wow Factor Tags *",
+                              descLabel: "Wow Factor (Optional)",
+                              tagPlaceholder: "Add unique highlights or surprises... (comma-separated)",
+                              descPlaceholder: "Describe any highlights, surprises, or standout elements in detail...",
+                              help: "What stands out most about this song — positively or negatively?.\n\nA surprise drop?.\n\nA weird instrument pairing (e.g. flute + trap beat)? If the track is generic and nothing stands out, just say so — you don't need to force a highlight.\n\nIf you would described this song to a friend, what is the one thing you would mention."
+                            },
+                            {
+                              id: "emotionVibeSetting",
+                              label: "Emotion, Vibe & Setting",
+                              tagKey: "emotionVibeSettingTags",
+                              descKey: "emotionVibeSetting",
+                              tagLabel: "Emotion, Vibe & Setting Tags *",
+                              descLabel: "Emotion, Vibe & Setting *",
+                              tagPlaceholder: "Add emotional tone, vibe, or setting tags... (comma-separated)",
+                              descPlaceholder: "Describe the overall emotional tone, vibe, and ideal listening setting...",
+                              help: "How does it feel? (e.g. Happy, Anxious, Triumphant, Chill, Dark, Nostalgic). How does the energy evolve? What setting or occasion fits? (late-night drive, workout, club, studying, dinner party)."
+                            },
+                            {
+                              id: "mix",
+                              label: "Mix & Production",
+                              tagKey: "mixTags",
+                              descKey: "mix",
+                              tagLabel: "Mix & Production Tags *",
+                              descLabel: "Mix & Production *",
+                              tagPlaceholder: "Add soundstage, spatial, panning, reverb, or effects tags... (comma-separated)",
+                              descPlaceholder: "Describe the spatial soundstage, panning, effects, and production style...",
+                              help: "Describe the 'Sound Stage'.\n\nDry vs Wet? Wide vs Mono? Warm/Vintage vs Cold/Digital? Minimal vs Wall-of-Sound? Era or production style (70s dry drums, 80s gated reverb, modern hyper-compressed)? Notable effects (distortion, tape saturation, sidechain pumping)? What’s foreground vs background? Any spatial movement (panning, stereo shifts)? Pitch effects (risers, drops)?."
+                            },
+                            {
+                              id: "fidelity",
+                              label: "Sonic Fidelity",
+                              tagKey: "fidelityTags",
+                              descKey: "fidelity",
+                              tagLabel: "Sonic Fidelity Tags *",
+                              descLabel: "Sonic Fidelity *",
+                              tagPlaceholder: "Add fidelity, audio quality, or production style tags... (comma-separated)",
+                              descPlaceholder: "Describe the audio quality, fidelity characteristics, or styling choices...",
+                              help: "Is this Pro or Amateur? Why? Lo-fi beat can be a stylistic choice.\n\nBut note flaws like clipping, bad tuning, clumsy drumming, or 'demo' quality, when they are not serving the material, or would not please the listener.\n\nBe honest—don't just be polite."
+                            },
+                            {
+                              id: "vocal",
+                              label: "Vocal Expression",
+                              tagKey: "vocalTags",
+                              descKey: "vocal",
+                              tagLabel: "Vocal Expression Tags *",
+                              descLabel: "Vocal Expression *",
+                              tagPlaceholder: "Add vocal delivery, pitch, register, or timbre tags... (comma-separated)",
+                              descPlaceholder: "Describe the vocal performance, delivery style, timbre, and processing...",
+                              help: "Describe the voice.\n\nGender.\n\nPitch range (low/mid/high).\n\nTimbre (Raspy, Breathy, Clean, Nasal, Warm, Smoky).\n\nDelivery (Rap, Croon, Belt, Scream, Whisper)..\n\nProcessing (Autotune, Vocoder, dry)..\n\nVocal tropes (R&B runs,country twang, falsetto,ad-libs)worker-tagging..\n\nDoes vocal style change between sections?."
+                            },
+                            {
+                              id: "lyrics",
+                              label: "Lyrical Evocation",
+                              tagKey: "lyricsTags",
+                              descKey: "lyrics",
+                              tagLabel: "Lyrical Evocation Tags *",
+                              descLabel: "Lyrical Evocation *",
+                              tagPlaceholder: "Add lyrics themes, topics, or emotional imagery tags... (comma-separated)",
+                              descPlaceholder: "Describe the lyrical themes, topics, or emotional imagery in detail...",
+                              help: "If lyrics stand out, what are they about? (Love, Politics, Party, Nonsense, Storytelling).\n\nIf Instrumental, write N/A.\n\nDo not spend time deeply analysing the lyrics."
+                            }
+                          ].map((cat) => (
+                            <div
+                              key={cat.id}
+                              className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch border-b border-white/5 pb-8 last:border-b-0 last:pb-0"
+                            >
+                              <div className="lg:col-span-2 space-y-4">
+                                <div className="space-y-1.5">
+                                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-accent">
+                                    {cat.tagLabel}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={(globalMetadata as any)[cat.tagKey] || ""}
+                                    onChange={(e) =>
+                                      setGlobalMetadata((prev) => ({
+                                        ...prev,
+                                        [cat.tagKey]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={cat.tagPlaceholder}
+                                    className="w-full bg-white/[0.02] border border-white/10 rounded px-4 py-2.5 text-xs text-white/90 placeholder:text-white/20 focus:outline-none focus:border-accent/40 focus:bg-white/[0.04] transition-all"
+                                  />
+                                </div>
+                                <div className="space-y-1.5">
+                                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-accent">
+                                    {cat.descLabel}
+                                  </label>
+                                  <textarea
+                                    value={(globalMetadata as any)[cat.descKey] || ""}
+                                    onChange={(e) =>
+                                      setGlobalMetadata((prev) => ({
+                                        ...prev,
+                                        [cat.descKey]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={cat.descPlaceholder}
+                                    className="w-full bg-white/[0.02] border border-white/10 rounded px-4 py-2.5 text-xs text-white/90 placeholder:text-white/20 focus:outline-none focus:border-accent/40 focus:bg-white/[0.04] min-h-[110px] resize-y transition-all leading-relaxed"
+                                  />
+                                </div>
+                              </div>
+                              <div className="bg-white/[0.01] border border-white/5 rounded p-5 flex flex-col justify-center">
+                                <span className="text-[9px] font-black uppercase tracking-[0.15em] text-white/40 mb-2 block">
+                                  Expert Guidance
+                                </span>
+                                <div className="text-[10px] text-dim font-medium leading-relaxed whitespace-pre-line">
+                                  {cat.help}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </motion.div>
                   ) : (
-                    <motion.div 
-                      initial={{ opacity: 0 }} 
+                    <motion.div
+                      initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       key="result"
                       className="space-y-12 max-w-4xl mx-auto pb-32"
@@ -708,12 +1489,14 @@ export default function App() {
                       <section className="bg-bg-panel/80 border border-white/5 rounded-lg p-6 mb-8 mt-2 shadow-inner">
                         <div className="flex justify-between items-center mb-4">
                           <h4 className="text-[10px] font-bold uppercase tracking-[0.2em] text-accent flex items-center gap-2">
-                             Correction Input Matrix
+                            Correction Input Matrix
                           </h4>
-                          <span className="text-[9px] text-dim uppercase">Alpha v1.0 Refiner</span>
+                          <span className="text-[9px] text-dim uppercase">
+                            Alpha v1.0 Refiner
+                          </span>
                         </div>
                         <div className="relative">
-                          <textarea 
+                          <textarea
                             value={userFeedback}
                             onChange={(e) => setUserFeedback(e.target.value)}
                             placeholder="Describe any inaccuracies in instrumentation, segmentation, or vocal gender (e.g., 'The section at 1:15 is actually a bridge, and the vocal is female'...)"
@@ -721,66 +1504,184 @@ export default function App() {
                             disabled={isRefining}
                           />
                           <div className="absolute bottom-3 right-3">
-                            <button 
+                            <button
                               onClick={handleRefine}
                               disabled={!userFeedback.trim() || isRefining}
                               className={cn(
                                 "py-2 px-4 rounded text-[9px] font-bold uppercase tracking-widest transition-all h-8 flex items-center gap-2",
                                 userFeedback.trim() && !isRefining
                                   ? "bg-accent/20 text-accent hover:bg-accent hover:text-bg-main"
-                                  : "bg-white/5 text-dim cursor-not-allowed"
+                                  : "bg-white/5 text-dim cursor-not-allowed",
                               )}
                             >
                               {isRefining ? (
                                 <Activity className="w-3 h-3 animate-spin" />
                               ) : (
-                                <>Apply Correction <span className={cn("px-1.5 py-0.5 rounded ml-1", userFeedback.trim() && !isRefining ? "bg-bg-main/20" : "bg-black/20")}>{REFINE_COST} CR</span></>
+                                <>
+                                  Apply Correction{" "}
+                                  <span
+                                    className={cn(
+                                      "px-1.5 py-0.5 rounded ml-1",
+                                      userFeedback.trim() && !isRefining
+                                        ? "bg-bg-main/20"
+                                        : "bg-black/20",
+                                    )}
+                                  >
+                                    {REFINE_COST} CR
+                                  </span>
+                                </>
                               )}
                             </button>
                           </div>
                         </div>
-                        <p className="text-[8px] text-dim uppercase mt-3 tracking-widest text-center opacity-40">System will re-process spectral data with provided context</p>
+                        <p className="text-[8px] text-dim uppercase mt-3 tracking-widest text-center opacity-40">
+                          System will re-process spectral data with provided
+                          context
+                        </p>
                       </section>
 
                       {/* Global Analysis Matrix */}
                       <div className="pt-8 space-y-8">
                         <div className="flex justify-between items-end border-b border-white/5 pb-2">
-                          <h2 className="text-xs uppercase tracking-[0.3em] text-accent font-bold mb-0">Global Musical Matrix</h2>
-                          <CopyBadge text={JSON.stringify(globalMetadata, null, 2)} label="Export Metadata JSON" />
+                          <h2 className="text-xs uppercase tracking-[0.3em] text-accent font-bold mb-0">
+                            Global Musical Matrix
+                          </h2>
+                          <CopyBadge
+                            text={JSON.stringify(globalMetadata, null, 2)}
+                            label="Export Metadata JSON"
+                          />
                         </div>
 
                         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-                           {[
-                             { label: "Tempo", value: globalMetadata.tempo, id: "tempo" },
-                             { label: "Setting", value: globalMetadata.setting, id: "setting" },
-                             { label: "Harmony", value: globalMetadata.harmony, id: "harmony" },
-                             { label: "Chords", value: globalMetadata.chords, id: "chords" },
-                             { label: "Rhythm & Groove", value: globalMetadata.rhythm, id: "rhythm" },
-                             { label: "Genre / Era / Scene", value: globalMetadata.genre, id: "genre" },
-                             { label: "Dominant Instruments", value: globalMetadata.dominantInstruments, id: "dominantInstruments" },
-                             { label: "Playing Style", value: globalMetadata.playingStyle, id: "playingStyle" },
-                             { label: "Wow Factor", value: globalMetadata.wowFactor, id: "wowFactor" },
-                             { label: "Emotion & Vibe", value: globalMetadata.emotion, id: "emotion" },
-                             { label: "Mix & Production", value: globalMetadata.mix, id: "mix" },
-                             { label: "Sonic Fidelity", value: globalMetadata.fidelity, id: "fidelity" },
-                             { label: "Vocal Expression", value: globalMetadata.vocal, id: "vocal" },
-                             { label: "Lyrical Evocation", value: globalMetadata.lyrics, id: "lyrics" },
-                             { label: "Musical Key", value: globalMetadata.key, id: "key" },
-                           ].map((item) => item.value && (
-                             <div key={item.id} className="bg-bg-panel/40 border border-white/5 rounded-lg p-5 flex flex-col gap-3 group/item shadow-inner">
-                               <div className="flex justify-between items-center mb-1">
-                                 <div className="flex items-center gap-3">
-                                   <CopyBadge 
-                                      text={item.id === 'dominantInstruments' || item.id === 'instruments' ? (item.value.endsWith(',') ? item.value : `${item.value},`) : item.value} 
-                                      label="Copy" 
-                                      className="bg-accent/10 border-accent/20 text-accent hover:bg-accent hover:text-bg-main"
-                                   />
-                                   <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-dim">{item.label}</span>
-                                 </div>
-                               </div>
-                               <p className="text-xs text-white/80 font-medium leading-relaxed">{item.value}</p>
-                             </div>
-                           ))}
+                          {[
+                            {
+                              category: "Genre, Era & Scene",
+                              tags: globalMetadata.genreEraSceneTags,
+                              desc: globalMetadata.genreEraScene,
+                              id: "genreEraScene",
+                            },
+                            {
+                              category: "Tempo, Rhythm & Groove",
+                              tags: globalMetadata.tempoRhythmGrooveTags,
+                              desc: globalMetadata.tempoRhythmGroove,
+                              id: "tempoRhythmGroove",
+                            },
+                            {
+                              category: "Harmony, Chords & Key",
+                              tags: globalMetadata.harmonyChordsKeyTags,
+                              desc: globalMetadata.harmonyChordsKey,
+                              id: "harmonyChordsKey",
+                            },
+                            {
+                              category: "Instrumentation",
+                              tags: globalMetadata.instrumentationTags,
+                              desc: globalMetadata.instrumentation,
+                              id: "instrumentation",
+                            },
+                            {
+                              category: "Playing Style",
+                              tags: globalMetadata.playingStyleTags,
+                              desc: globalMetadata.playingStyle,
+                              id: "playingStyle",
+                            },
+                            {
+                              category: "Wow Factor",
+                              tags: globalMetadata.wowFactorTags,
+                              desc: globalMetadata.wowFactor,
+                              id: "wowFactor",
+                            },
+                            {
+                              category: "Emotion, Vibe & Setting",
+                              tags: globalMetadata.emotionVibeSettingTags,
+                              desc: globalMetadata.emotionVibeSetting,
+                              id: "emotionVibeSetting",
+                            },
+                            {
+                              category: "Mix & Production",
+                              tags: globalMetadata.mixTags,
+                              desc: globalMetadata.mix,
+                              id: "mix",
+                            },
+                            {
+                              category: "Sonic Fidelity",
+                              tags: globalMetadata.fidelityTags,
+                              desc: globalMetadata.fidelity,
+                              id: "fidelity",
+                            },
+                            {
+                              category: "Vocal Expression",
+                              tags: globalMetadata.vocalTags,
+                              desc: globalMetadata.vocal,
+                              id: "vocal",
+                            },
+                            {
+                              category: "Lyrical Evocation",
+                              tags: globalMetadata.lyricsTags,
+                              desc: globalMetadata.lyrics,
+                              id: "lyrics",
+                            },
+                          ].map(
+                            (item) =>
+                              (item.tags || item.desc) && (
+                                <div
+                                  key={item.id}
+                                  className="bg-bg-panel/40 border border-white/5 rounded-lg p-5 flex flex-col gap-3 group/item shadow-inner"
+                                >
+                                  <div className="flex justify-between items-center mb-1 pb-1 border-b border-white/5">
+                                    <h4 className="text-[10px] font-bold uppercase tracking-[0.2em] text-accent">
+                                      {item.category}
+                                    </h4>
+                                  </div>
+
+                                  {item.tags && (
+                                    <div className="space-y-2">
+                                      <div className="flex justify-between items-center">
+                                        <span className="text-[9px] font-black uppercase tracking-[0.15em] text-white/30">
+                                          Tags
+                                        </span>
+                                        <CopyBadge
+                                          text={item.tags}
+                                          label="Copy Tags"
+                                          className="bg-accent/10 border-accent/20 text-accent hover:bg-accent hover:text-bg-main text-[9px] px-2 py-0.5"
+                                        />
+                                      </div>
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {item.tags
+                                          .split(",")
+                                          .map((t) => t.trim())
+                                          .filter(Boolean)
+                                          .map((tag, i) => (
+                                            <span
+                                              key={i}
+                                              className="text-[9px] font-mono font-bold tracking-tight bg-accent/5 hover:bg-accent/10 text-accent/80 border border-accent/25 px-2 py-0.5 rounded-full transition-colors uppercase"
+                                            >
+                                              {tag}
+                                            </span>
+                                          ))}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {item.desc && (
+                                    <div className={cn("space-y-2", item.tags ? "mt-3 border-t border-white/[0.03] pt-3" : "")}>
+                                      <div className="flex justify-between items-center">
+                                        <span className="text-[9px] font-black uppercase tracking-[0.15em] text-white/30">
+                                          Description
+                                        </span>
+                                        <CopyBadge
+                                          text={item.desc}
+                                          label="Copy Description"
+                                          className="bg-accent/10 border-accent/20 text-accent hover:bg-accent hover:text-bg-main text-[9px] px-2 py-0.5"
+                                        />
+                                      </div>
+                                      <div className="text-xs text-white/80 font-medium leading-relaxed markdown-body mt-1">
+                                        <ReactMarkdown>{item.desc}</ReactMarkdown>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              ),
+                          )}
                         </div>
                       </div>
 
@@ -788,17 +1689,27 @@ export default function App() {
                       {sections.length > 0 && (
                         <div className="space-y-4">
                           <div className="flex justify-between items-end mb-6 border-b border-white/5 pb-2">
-                             <h2 className="text-xs uppercase tracking-[0.3em] text-accent font-bold mb-0 flex items-center gap-4">
+                            <h2 className="text-xs uppercase tracking-[0.3em] text-accent font-bold mb-0 flex items-center gap-4">
                               Timeline Segmentation
                             </h2>
                             <div className="flex gap-4 items-center">
-                               <CopyBadge text={sections.map(s => `[${s.startTime}] ${s.type}: ${s.description}`).join('\n')} label="Copy All Segments" />
-                               <span className="text-[10px] font-mono text-dim uppercase tracking-widest">{sections.length} TOTAL SEGMENTS DETECTED</span>
+                              <CopyBadge
+                                text={sections
+                                  .map(
+                                    (s) =>
+                                      `[${s.startTime}] ${s.type}: ${s.description}`,
+                                  )
+                                  .join("\n")}
+                                label="Copy All Segments"
+                              />
+                              <span className="text-[10px] font-mono text-dim uppercase tracking-widest">
+                                {sections.length} TOTAL SEGMENTS DETECTED
+                              </span>
                             </div>
                           </div>
                           <div className="grid gap-3">
                             {sections.map((section, idx) => (
-                              <motion.div 
+                              <motion.div
                                 key={idx}
                                 initial={{ opacity: 0, x: -10 }}
                                 animate={{ opacity: 1, x: 0 }}
@@ -806,17 +1717,20 @@ export default function App() {
                                 className="group relative hardware-card rounded-lg bg-bg-card/40 border border-white/5 hover:border-accent/40 transition-all p-5 flex gap-6"
                               >
                                 <div className="flex flex-col items-center gap-2">
-                                  <span className="mono text-[11px] text-accent font-bold mb-1">{section.startTime}</span>
-                                  <button 
+                                  <span className="mono text-[11px] text-accent font-bold mb-1">
+                                    {section.startTime}
+                                  </span>
+                                  <button
                                     onClick={() => seekAndPlaySegment(idx)}
                                     className={cn(
                                       "w-10 h-10 rounded-full flex items-center justify-center transition-all group-hover:scale-110 active:scale-95",
-                                      activeSegment?.index === idx && isPlaying 
-                                        ? "bg-accent text-bg-main" 
-                                        : "bg-accent/10 text-accent hover:bg-accent hover:text-bg-main"
+                                      activeSegment?.index === idx && isPlaying
+                                        ? "bg-accent text-bg-main"
+                                        : "bg-accent/10 text-accent hover:bg-accent hover:text-bg-main",
                                     )}
                                   >
-                                    {activeSegment?.index === idx && isPlaying ? (
+                                    {activeSegment?.index === idx &&
+                                    isPlaying ? (
                                       <Pause size={14} fill="currentColor" />
                                     ) : (
                                       <Play size={14} fill="currentColor" />
@@ -826,12 +1740,38 @@ export default function App() {
                                 <div className="flex-1 space-y-2">
                                   <div className="flex justify-between items-start">
                                     <div className="flex items-center gap-3">
-                                      <h4 className="text-sm font-bold text-white uppercase tracking-wider">{section.type}</h4>
+                                      <h4 className="text-sm font-bold text-white uppercase tracking-wider">
+                                        {section.type}
+                                      </h4>
                                       {section.isUnsure && (
                                         <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[9px] font-bold uppercase tracking-widest animate-pulse">
-                                          <AlertCircle className="w-2.5 h-2.5" /> Identity uncertain
+                                          <AlertCircle className="w-2.5 h-2.5" />{" "}
+                                          Identity uncertain
                                         </div>
                                       )}
+                                      {(() => {
+                                        const startSec = parseTimeToSeconds(
+                                          section.startTime,
+                                        );
+                                        const nextSec = sections[idx + 1]
+                                          ? parseTimeToSeconds(
+                                              sections[idx + 1].startTime,
+                                            )
+                                          : duration;
+                                        const segmentDuration =
+                                          nextSec > startSec
+                                            ? nextSec - startSec
+                                            : 0;
+                                        if (segmentDuration > 50) {
+                                          return (
+                                            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/20 text-rose-500 text-[9px] font-bold uppercase tracking-widest animate-pulse">
+                                              <AlertTriangle className="w-2.5 h-2.5" />{" "}
+                                              LONG SEGMENT PLEASE SPLIT
+                                            </div>
+                                          );
+                                        }
+                                        return null;
+                                      })()}
                                     </div>
                                     {section.vibe && (
                                       <span className="text-[10px] px-2 py-0.5 rounded bg-accent/10 text-accent/80 border border-accent/20">
@@ -844,32 +1784,64 @@ export default function App() {
                                   </p>
                                   {section.melody && (
                                     <div className="bg-white/[0.03] p-3 rounded border-l-2 border-accent/20 relative group/melody">
-                                      <p className="text-[10px] uppercase text-accent/60 font-bold mb-1 tracking-wider">Melodic Motif</p>
-                                      <p className="text-[11px] text-white/60 italic">{section.melody}</p>
+                                      <p className="text-[10px] uppercase text-accent/60 font-bold mb-1 tracking-wider">
+                                        Melodic Motif
+                                      </p>
+                                      <p className="text-[11px] text-white/60 italic">
+                                        {section.melody}
+                                      </p>
                                     </div>
                                   )}
                                   <div className="pt-2 flex flex-wrap gap-2 items-center">
-                                    {section.instruments.split(',').filter((inst: string) => inst.trim()).map((inst: string, i: number) => {
-                                      return (
-                                        <div key={i} className="flex items-center gap-1">
-                                          <span className="text-[9px] text-dim uppercase tracking-tighter border border-white/5 px-1.5 py-0.5 rounded bg-white/[0.02]">
-                                            {inst.trim()}
-                                          </span>
-                                        </div>
-                                      );
-                                    })}
+                                    {section.instruments
+                                      .split(",")
+                                      .filter((inst: string) => inst.trim())
+                                      .map((inst: string, i: number) => {
+                                        return (
+                                          <div
+                                            key={i}
+                                            className="flex items-center gap-1"
+                                          >
+                                            <span className="text-[9px] text-dim uppercase tracking-tighter border border-white/5 px-1.5 py-0.5 rounded bg-white/[0.02]">
+                                              {inst.trim()}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
                                   </div>
 
                                   <div className="pt-3 mt-3 border-t border-white/5 flex flex-wrap gap-2 items-center">
-                                    <span className="text-[9px] uppercase tracking-widest text-white/30 font-bold mr-1">Copy:</span>
-                                    <CopyBadge text={section.startTime} label="Time" />
-                                    <CopyBadge text={section.description} label="Desc" />
-                                    <CopyBadge 
-                                      text={section.instruments.endsWith(',') ? section.instruments : `${section.instruments}${section.instruments ? ',' : ''}`} 
-                                      label="Inst" 
+                                    <span className="text-[9px] uppercase tracking-widest text-white/30 font-bold mr-1">
+                                      Copy:
+                                    </span>
+                                    <CopyBadge
+                                      text={section.startTime}
+                                      label="Time"
                                     />
-                                    {section.vibe && <CopyBadge text={section.vibe} label="Vibe" />}
-                                    {section.melody && <CopyBadge text={section.melody} label="Melody" />}
+                                    <CopyBadge
+                                      text={section.description}
+                                      label="Desc"
+                                    />
+                                    <CopyBadge
+                                      text={
+                                        section.instruments.endsWith(",")
+                                          ? section.instruments
+                                          : `${section.instruments}${section.instruments ? "," : ""}`
+                                      }
+                                      label="Inst"
+                                    />
+                                    {section.vibe && (
+                                      <CopyBadge
+                                        text={section.vibe}
+                                        label="Vibe"
+                                      />
+                                    )}
+                                    {section.melody && (
+                                      <CopyBadge
+                                        text={section.melody}
+                                        label="Melody"
+                                      />
+                                    )}
                                   </div>
                                 </div>
                               </motion.div>
@@ -881,31 +1853,36 @@ export default function App() {
                       {/* Raw Markdown Output */}
                       <div className="pt-12 border-t border-border-dim">
                         <div className="flex justify-between items-center mb-6">
-                           <h2 className="text-xs uppercase tracking-[0.3em] text-accent font-bold">Raw Annotation Feed</h2>
-                           <CopyBadge text={result} label="Copy Entire Analysis" />
+                          <h2 className="text-xs uppercase tracking-[0.3em] text-accent font-bold">
+                            Raw Annotation Feed
+                          </h2>
+                          <CopyBadge
+                            text={result}
+                            label="Copy Entire Analysis"
+                          />
                         </div>
                         <div className="markdown-body">
-                          <ReactMarkdown>
-                            {result}
-                          </ReactMarkdown>
+                          <ReactMarkdown>{result}</ReactMarkdown>
                         </div>
                       </div>
                     </motion.div>
                   )
                 ) : error ? (
-                  <motion.div 
-                    initial={{ opacity: 0 }} 
+                  <motion.div
+                    initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     className="h-full flex flex-col items-center justify-center space-y-4"
                   >
                     <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center text-red-500">
                       <AlertCircle className="w-6 h-6" />
                     </div>
-                    <p className="mono text-[10px] uppercase tracking-widest text-red-400">{error}</p>
+                    <p className="mono text-[10px] uppercase tracking-widest text-red-400">
+                      {error}
+                    </p>
                   </motion.div>
                 ) : (
-                  <motion.div 
-                    initial={{ opacity: 0 }} 
+                  <motion.div
+                    initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     className="h-full flex flex-col items-center justify-center space-y-6 text-dim"
                   >
@@ -913,8 +1890,12 @@ export default function App() {
                       <FileAudio className="w-8 h-8 opacity-20" />
                     </div>
                     <div className="text-center space-y-2">
-                      <p className="text-[10px] font-bold tracking-[0.4em] uppercase text-[#333]">Matrix Standby</p>
-                      <p className="text-[9px] uppercase tracking-[0.2em] opacity-40">Awaiting audio stream for workshop analysis</p>
+                      <p className="text-[10px] font-bold tracking-[0.4em] uppercase text-[#333]">
+                        Matrix Standby
+                      </p>
+                      <p className="text-[9px] uppercase tracking-[0.2em] opacity-40">
+                        Awaiting audio stream for workshop analysis
+                      </p>
                     </div>
                   </motion.div>
                 )}
@@ -923,7 +1904,7 @@ export default function App() {
 
             {result && (
               <div className="px-6 py-3 bg-bg-card/50 border-t border-border-dim flex justify-between items-center">
-                 <div className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-widest text-dim">
+                <div className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-widest text-dim">
                   <div className="flex gap-1">
                     <CheckCircle2 className="w-3 h-3 text-accent" />
                   </div>
@@ -936,7 +1917,14 @@ export default function App() {
                 )}
                 <div className="flex items-center gap-4 text-[9px] mono text-[#444] uppercase tracking-tighter">
                   <span>
-                    {Math.floor(currentTime / 60)}:{Math.floor(currentTime % 60).toString().padStart(2, '0')} / {Math.floor(duration / 60)}:{Math.floor(duration % 60).toString().padStart(2, '0')}
+                    {Math.floor(currentTime / 60)}:
+                    {Math.floor(currentTime % 60)
+                      .toString()
+                      .padStart(2, "0")}{" "}
+                    / {Math.floor(duration / 60)}:
+                    {Math.floor(duration % 60)
+                      .toString()
+                      .padStart(2, "0")}
                   </span>
                   <span>SMPTE: OK</span>
                   <span>BITRATE: 320KBPS</span>
@@ -951,18 +1939,24 @@ export default function App() {
         <div className="flex flex-col md:flex-row justify-between items-center gap-6 text-[10px] font-bold uppercase tracking-[0.3em] text-dim hover:text-secondary transition-colors cursor-default">
           <p>© MMXXVI J2 Beats Systems. Signal verified.</p>
           <div className="flex gap-8">
-            <span className="hover:text-accent cursor-pointer transition-all flex items-center gap-2">Protocol <ChevronRight className="w-3 h-3" /></span>
-            <span className="hover:text-accent cursor-pointer transition-all flex items-center gap-2">Manual <ChevronRight className="w-3 h-3" /></span>
-            <span className="hover:text-accent cursor-pointer transition-all flex items-center gap-2">Auth <ChevronRight className="w-3 h-3" /></span>
+            <span className="hover:text-accent cursor-pointer transition-all flex items-center gap-2">
+              Protocol <ChevronRight className="w-3 h-3" />
+            </span>
+            <span className="hover:text-accent cursor-pointer transition-all flex items-center gap-2">
+              Manual <ChevronRight className="w-3 h-3" />
+            </span>
+            <span className="hover:text-accent cursor-pointer transition-all flex items-center gap-2">
+              Auth <ChevronRight className="w-3 h-3" />
+            </span>
           </div>
         </div>
       </footer>
 
       {/* Persistent Audio Logic */}
       {audioUrl && (
-        <audio 
-          ref={audioRef} 
-          src={audioUrl} 
+        <audio
+          ref={audioRef}
+          src={audioUrl}
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}
           onPlay={() => setIsPlaying(true)}
@@ -983,23 +1977,32 @@ export default function App() {
             <div className="max-w-5xl mx-auto hardware-card bg-bg-panel/90 backdrop-blur-2xl border border-white/10 rounded-2xl p-4 flex flex-col md:flex-row items-center gap-6 shadow-[0_-20px_50px_rgba(0,0,0,0.6)]">
               {/* Play Control */}
               <div className="flex items-center gap-4 shrink-0">
-                <button 
+                <button
                   onClick={togglePlay}
                   className="w-12 h-12 rounded-full bg-accent text-bg-main flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-[0_0_20px_rgba(215,183,139,0.3)]"
                 >
-                  {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" className="ml-1" />}
+                  {isPlaying ? (
+                    <Pause size={20} fill="currentColor" />
+                  ) : (
+                    <Play size={20} fill="currentColor" className="ml-1" />
+                  )}
                 </button>
                 <div className="flex flex-col">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-white max-w-[140px] truncate">{file?.name}</p>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-white max-w-[140px] truncate">
+                    {file?.name}
+                  </p>
                   <p className="text-[9px] text-accent/60 uppercase tracking-[0.2em] mono font-bold">
-                    {Math.floor(currentTime / 60)}:{Math.floor(currentTime % 60).toString().padStart(2, '0')} 
+                    {Math.floor(currentTime / 60)}:
+                    {Math.floor(currentTime % 60)
+                      .toString()
+                      .padStart(2, "0")}
                   </p>
                 </div>
               </div>
 
               {/* Waveform & Scrubber */}
               <div className="flex-1 w-full flex flex-col gap-2">
-                <div 
+                <div
                   className="relative h-10 group cursor-pointer flex items-center"
                   onClick={handleProgressBarClick}
                 >
@@ -1008,13 +2011,15 @@ export default function App() {
                   </div>
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full h-[2px] bg-white/5 rounded-full relative">
-                      <motion.div 
+                      <motion.div
                         className="absolute h-full bg-accent/40 rounded-full"
                         style={{ width: `${(currentTime / duration) * 100}%` }}
                       />
-                      <motion.div 
+                      <motion.div
                         className="absolute w-2 h-6 bg-accent rounded-full -top-[11px] shadow-[0_0_10px_rgba(215,183,139,0.5)]"
-                        style={{ left: `calc(${(currentTime / duration) * 100}% - 4px)` }}
+                        style={{
+                          left: `calc(${(currentTime / duration) * 100}% - 4px)`,
+                        }}
                       />
                     </div>
                   </div>
@@ -1024,8 +2029,15 @@ export default function App() {
               {/* Volume & Stats */}
               <div className="hidden lg:flex items-center gap-6 px-6 border-l border-white/5 shrink-0">
                 <div className="flex items-center gap-3">
-                  <button onClick={toggleMute} className="text-dim hover:text-accent transition-colors">
-                    {volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  <button
+                    onClick={toggleMute}
+                    className="text-dim hover:text-accent transition-colors"
+                  >
+                    {volume === 0 ? (
+                      <VolumeX className="w-4 h-4" />
+                    ) : (
+                      <Volume2 className="w-4 h-4" />
+                    )}
                   </button>
                   <input
                     type="range"
@@ -1038,9 +2050,14 @@ export default function App() {
                   />
                 </div>
                 <div className="flex flex-col items-end gap-1">
-                  <span className="text-[8px] uppercase tracking-[0.3em] text-dim font-bold">Signal</span>
+                  <span className="text-[8px] uppercase tracking-[0.3em] text-dim font-bold">
+                    Signal
+                  </span>
                   <span className="text-xs font-mono text-white/80 tabular-nums">
-                    {Math.floor(duration / 60)}:{Math.floor(duration % 60).toString().padStart(2, '0')}
+                    {Math.floor(duration / 60)}:
+                    {Math.floor(duration % 60)
+                      .toString()
+                      .padStart(2, "0")}
                   </span>
                 </div>
               </div>
@@ -1048,6 +2065,345 @@ export default function App() {
           </motion.footer>
         )}
       </AnimatePresence>
+
+      {isGenerateModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+          <div className="bg-bg-panel border border-white/10 rounded-xl p-6 w-full max-w-lg shadow-2xl relative max-h-[90vh] overflow-y-auto">
+            <button
+              onClick={() => setIsGenerateModalOpen(false)}
+              className="absolute top-4 right-4 text-dim hover:text-white transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            
+            <div className="mb-4">
+              <h3 className="text-sm font-bold text-white uppercase tracking-widest flex items-center gap-2">
+                <Settings className="w-4 h-4 text-accent" />
+                Annotation Configuration & Guidance
+              </h3>
+              <p className="text-[9px] text-dim uppercase tracking-wider mt-1">
+                Customize structural parameters and creative instructions before running the AI.
+              </p>
+            </div>
+            
+            <div className="space-y-4">
+              {/* General Guidance Section */}
+              <div className="flex flex-col gap-1.5 border-b border-white/5 pb-4">
+                <label className="text-[10px] text-accent uppercase tracking-wider font-semibold">
+                  1. General Creative & Aesthetic Guidance
+                </label>
+                <span className="text-[8px] text-dim uppercase tracking-wide">
+                  Describe mood directions, specific focus zones, or references to guide the analysis.
+                </span>
+                <textarea
+                  value={generalGuidance}
+                  onChange={(e) => setGeneralGuidance(e.target.value)}
+                  placeholder="e.g., Focus heavily on the atmospheric synth layers, keep the narrative description highly mysterious, and analyze the low-end sub-bass frequencies carefully."
+                  className="w-full bg-bg-main/50 border border-white/5 rounded p-2.5 text-xs text-white/90 placeholder-white/20 focus:outline-none focus:border-accent/50 min-h-[70px] resize-none mt-1"
+                />
+              </div>
+
+              {/* Structured Template Inputs */}
+              <div>
+                <label className="text-[10px] text-accent uppercase tracking-wider font-semibold block mb-1">
+                  2. Structured Ingestion Template Inputs
+                </label>
+                <span className="text-[8px] text-dim uppercase tracking-wide block mb-3">
+                  Specify exact musical constraints to force strict timing and instrumentation.
+                </span>
+                
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[9px] text-white/70 uppercase tracking-wider font-semibold">
+                      Target Segments Count
+                    </label>
+                    <input
+                      type="text"
+                      value={accurateData.segmentsCount}
+                      onChange={(e) => setAccurateData({ ...accurateData, segmentsCount: e.target.value })}
+                      placeholder="e.g. 8"
+                      className="w-full bg-bg-main/50 border border-white/5 rounded p-2 text-xs text-white/90 placeholder-white/20 focus:outline-none focus:border-accent/50"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[9px] text-white/70 uppercase tracking-wider font-semibold">
+                      Vocals Profile
+                    </label>
+                    <input
+                      type="text"
+                      value={accurateData.vocals}
+                      onChange={(e) => setAccurateData({ ...accurateData, vocals: e.target.value })}
+                      placeholder="e.g. Instrumental, Male rap, Female..."
+                      className="w-full bg-bg-main/50 border border-white/5 rounded p-2 text-xs text-white/90 placeholder-white/20 focus:outline-none focus:border-accent/50"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 mt-3.5">
+                  <label className="text-[9px] text-white/70 uppercase tracking-wider font-semibold">
+                    Specific Time Stamps
+                  </label>
+                  <textarea
+                    value={accurateData.timestamps}
+                    onChange={(e) => setAccurateData({ ...accurateData, timestamps: e.target.value })}
+                    placeholder="e.g. 0:00, 0:30, 1:15, 1:45, 2:30"
+                    className="w-full bg-bg-main/50 border border-white/5 rounded p-2 text-xs text-white/90 placeholder-white/20 focus:outline-none focus:border-accent/50 min-h-[50px] resize-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5 mt-3.5">
+                  <label className="text-[9px] text-white/70 uppercase tracking-wider font-semibold">
+                    Instruments Present (Comma Separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={accurateData.instruments}
+                    onChange={(e) => setAccurateData({ ...accurateData, instruments: e.target.value })}
+                    placeholder="e.g. Acoustic Guitar, Lead Vocal, Synth Bass, Shaker"
+                    className="w-full bg-bg-main/50 border border-white/5 rounded p-2 text-xs text-white/90 placeholder-white/20 focus:outline-none focus:border-accent/50"
+                  />
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex gap-3 pt-4 border-t border-white/5 mt-4">
+                <button
+                  onClick={() => setIsGenerateModalOpen(false)}
+                  className="flex-1 py-3 bg-white/5 border border-white/10 text-white font-bold text-[10px] uppercase tracking-[0.15em] rounded hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  Close
+                </button>
+                {file ? (
+                  <button
+                    onClick={() => {
+                      setIsGenerateModalOpen(false);
+                      handleProcess();
+                    }}
+                    disabled={isProcessing}
+                    className="flex-1 py-3 bg-accent text-bg-main font-bold text-[10px] uppercase tracking-[0.15em] rounded hover:bg-accent/90 transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-[0_0_15px_rgba(215,183,139,0.15)]"
+                  >
+                    Proceed & Generate ({GENERATE_COST} CR)
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      const compiled = compileCreativeGuidance();
+                      setCreativeGuidance(compiled);
+                      setIsGenerateModalOpen(false);
+                    }}
+                    className="flex-1 py-3 bg-white/10 hover:bg-white/15 text-white border border-white/25 font-bold text-[10px] uppercase tracking-[0.15em] rounded transition-colors cursor-pointer"
+                  >
+                    Save Guidance & Close
+                  </button>
+                )}
+              </div>
+              
+              {!file && (
+                <p className="text-[8px] text-dim text-center uppercase tracking-wider opacity-60">
+                  Note: Upload an audio track to directly execute analysis.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isProfileModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="bg-bg-panel border border-white/10 rounded-xl p-8 w-full max-w-2xl shadow-2xl relative max-h-[90vh] overflow-y-auto animate-fade-in">
+            {activeProfile && (
+              <button
+                onClick={() => setIsProfileModalOpen(false)}
+                className="absolute top-5 right-5 text-dim hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
+            
+            {profileStep === 1 ? (
+              <>
+                <div className="mb-6 text-center">
+                  <div className="inline-flex p-3 rounded-full bg-accent/10 border border-accent/20 mb-3 text-accent">
+                    <ShieldCheck className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-base font-black text-white uppercase tracking-[0.2em]">
+                    Active Profile Account Setup (Step 1 of 2)
+                  </h3>
+                  <p className="text-[10px] text-dim uppercase tracking-widest mt-1.5 max-w-md mx-auto leading-relaxed">
+                    Select your designated account profile. The system will strictly force segment formatting, formulas, and terminology based on the style manual.
+                  </p>
+                </div>
+
+                {/* Progress Indicators */}
+                <div className="flex justify-center items-center gap-4 mb-6">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-4 h-4 rounded-full bg-accent text-bg-main text-[9px] font-black flex items-center justify-center">1</span>
+                    <span className="text-[8px] font-bold text-accent uppercase tracking-wider">Account</span>
+                  </div>
+                  <div className="w-8 h-[1px] bg-white/10" />
+                  <div className="flex items-center gap-1.5 opacity-40">
+                    <span className="w-4 h-4 rounded-full bg-white/10 text-white text-[9px] font-black flex items-center justify-center">2</span>
+                    <span className="text-[8px] font-bold text-white uppercase tracking-wider">Annotation Style</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {PROFILES.map((profile) => (
+                    <button
+                      key={profile.id}
+                      onClick={() => setTempProfile(profile.id)}
+                      className={cn(
+                        "text-left p-5 rounded-lg border transition-all flex flex-col gap-2 group cursor-pointer relative overflow-hidden",
+                        tempProfile === profile.id
+                          ? "border-accent bg-accent/10 shadow-[0_0_20px_rgba(215,183,139,0.1)]"
+                          : "border-white/5 bg-white/5 hover:bg-white/10 hover:border-white/15"
+                      )}
+                    >
+                      <div className="flex justify-between items-center w-full">
+                        <span className="text-xs font-black uppercase tracking-[0.15em] text-white group-hover:text-accent transition-colors">
+                          {profile.label}
+                        </span>
+                        {tempProfile === profile.id && (
+                          <span className="text-[7.5px] uppercase tracking-widest font-black text-accent bg-accent/10 px-2 py-0.5 rounded border border-accent/25">
+                            SELECTED
+                          </span>
+                        )}
+                      </div>
+                      
+                      <p className="text-[9px] text-dim leading-relaxed font-medium">
+                        {profile.desc}
+                      </p>
+                      
+                      <div className="mt-1 pt-2 border-t border-white/5 w-full">
+                        <span className="text-[7px] uppercase tracking-widest font-black text-accent/70 block mb-0.5">
+                          SOP Section Formula
+                        </span>
+                        <span className="text-[8px] font-mono text-white/70 block truncate leading-normal">
+                          {profile.formula}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex justify-center mt-8">
+                  {tempProfile ? (
+                    <button
+                      onClick={() => setProfileStep(2)}
+                      className="py-3 px-10 bg-accent text-bg-main font-bold text-[10px] uppercase tracking-[0.2em] rounded-sm hover:bg-[#d8b98e] active:scale-[0.98] transition-all cursor-pointer shadow-[0_0_15px_rgba(215,183,139,0.15)]"
+                    >
+                      Next Step: Annotation Profile
+                    </button>
+                  ) : (
+                    <p className="text-[9px] text-accent/60 uppercase tracking-widest animate-pulse font-bold">
+                      Select an account profile above to proceed
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="mb-6 text-center">
+                  <div className="inline-flex p-3 rounded-full bg-accent/10 border border-accent/20 mb-3 text-accent">
+                    <ShieldCheck className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-base font-black text-white uppercase tracking-[0.2em]">
+                    Annotation Profile Setup (Step 2 of 2)
+                  </h3>
+                  <p className="text-[10px] text-dim uppercase tracking-widest mt-1.5 max-w-md mx-auto leading-relaxed">
+                    Select how you want the AI to formulate and compose descriptions.
+                  </p>
+                </div>
+
+                {/* Progress Indicators */}
+                <div className="flex justify-center items-center gap-4 mb-8">
+                  <div className="flex items-center gap-1.5 opacity-60">
+                    <span className="w-4 h-4 rounded-full bg-white/20 text-white text-[9px] font-black flex items-center justify-center">1</span>
+                    <span className="text-[8px] font-bold text-white uppercase tracking-wider">Account</span>
+                  </div>
+                  <div className="w-8 h-[1px] bg-white/10" />
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-4 h-4 rounded-full bg-accent text-bg-main text-[9px] font-black flex items-center justify-center">2</span>
+                    <span className="text-[8px] font-bold text-accent uppercase tracking-wider">Annotation Style</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-xl mx-auto">
+                  <button
+                    onClick={() => setTempAnnotationProfile("default")}
+                    className={cn(
+                      "text-left p-6 rounded-lg border transition-all flex flex-col gap-3 group cursor-pointer relative overflow-hidden",
+                      tempAnnotationProfile === "default"
+                        ? "border-accent bg-accent/10 shadow-[0_0_20px_rgba(215,183,139,0.1)]"
+                        : "border-white/5 bg-white/5 hover:bg-white/10 hover:border-white/15"
+                    )}
+                  >
+                    <div className="flex justify-between items-center w-full">
+                      <span className="text-xs font-black uppercase tracking-[0.15em] text-white group-hover:text-accent transition-colors">
+                        Default Style
+                      </span>
+                      {tempAnnotationProfile === "default" && (
+                        <span className="text-[7.5px] uppercase tracking-widest font-black text-accent bg-accent/10 px-2 py-0.5 rounded border border-accent/25">
+                          ACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[9.5px] text-dim leading-relaxed font-medium">
+                      Standard detailed outputs based on the specific annotation formulas and musicology template per account.
+                    </p>
+                  </button>
+
+                  <button
+                    onClick={() => setTempAnnotationProfile("brief")}
+                    className={cn(
+                      "text-left p-6 rounded-lg border transition-all flex flex-col gap-3 group cursor-pointer relative overflow-hidden",
+                      tempAnnotationProfile === "brief"
+                        ? "border-accent bg-accent/10 shadow-[0_0_20px_rgba(215,183,139,0.1)]"
+                        : "border-white/5 bg-white/5 hover:bg-white/10 hover:border-white/15"
+                    )}
+                  >
+                    <div className="flex justify-between items-center w-full">
+                      <span className="text-xs font-black uppercase tracking-[0.15em] text-white group-hover:text-accent transition-colors">
+                        Brief & Concise
+                      </span>
+                      {tempAnnotationProfile === "brief" && (
+                        <span className="text-[7.5px] uppercase tracking-widest font-black text-accent bg-accent/10 px-2 py-0.5 rounded border border-accent/25">
+                          ACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[9.5px] text-dim leading-relaxed font-medium">
+                      Forces outputs to have a more human, conversational tone, removes AI slop phrases, and strictly limits fields to short, simple sentences.
+                    </p>
+                  </button>
+                </div>
+
+                <div className="flex justify-center gap-4 mt-10">
+                  <button
+                    onClick={() => setProfileStep(1)}
+                    className="py-3 px-6 bg-white/5 hover:bg-white/10 text-white font-bold text-[10px] uppercase tracking-[0.2em] rounded-sm transition-all border border-white/5 cursor-pointer"
+                  >
+                    Back
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveProfile(tempProfile);
+                      setAnnotationProfile(tempAnnotationProfile);
+                      localStorage.setItem("active_profile", tempProfile);
+                      localStorage.setItem("annotation_profile", tempAnnotationProfile);
+                      setIsProfileModalOpen(false);
+                    }}
+                    className="py-3 px-8 bg-accent text-bg-main font-bold text-[10px] uppercase tracking-[0.2em] rounded-sm hover:bg-[#d8b98e] active:scale-[0.98] transition-all cursor-pointer shadow-[0_0_15px_rgba(215,183,139,0.15)]"
+                  >
+                    Confirm & Access Terminal
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
